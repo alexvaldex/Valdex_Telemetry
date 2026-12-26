@@ -83,5 +83,6 @@ jobs:
           tagName: ${{ github.ref_name }}
           releaseName: "VX Telemetry ${{ github.ref_name }}"
           releaseBody: "Installers built from ${{ github.sha }}. See the README for platform notes."
-          releaseDraft: false
+          # Stays a draft until someone reviews it and clicks Publish on GitHub.
+          releaseDraft: true
           args: ${{ matrix.args }}
