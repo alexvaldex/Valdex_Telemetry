@@ -1,5 +1,6 @@
 import { initialTelemetryState, type TelemetryState } from "./store";
 import { ingestLineInPlace, resetCrcStats } from "./ingest";
+import { resetCsvHeader } from "./deviceProfiles";
 import { resetPadOrigin } from "./padOrigin";
 
 export type LiveState = TelemetryState & {
@@ -44,9 +45,10 @@ class LiveStore {
   getState = (): LiveState => this.snapshot;
 
   ingest(line: string) {
-    ingestLineInPlace(this.pending, line); // hot path: no per-line copies
+    const frame = ingestLineInPlace(this.pending, line); // hot path: no per-line copies
     this.frameTimestamps.push(performance.now());
     this.dirty = true;
+    return frame;
   }
 
   setConnected(connected: boolean) {
@@ -56,6 +58,7 @@ class LiveStore {
 
   reset() {
     resetCrcStats();
+    resetCsvHeader();
     this.pending = initialTelemetryState();
     this.frameTimestamps = [];
     this.dirty = true;

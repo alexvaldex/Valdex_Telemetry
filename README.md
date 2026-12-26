@@ -7,6 +7,24 @@ on a mission-control dashboard. No parsing code required.
 Built for hobbyist high-power rocketeers and competition teams (IREC, FAR,
 NASA Student Launch), up to HPR L3 flight standards.
 
+## Try a recording in one minute
+
+Download the [desktop release](https://github.com/alexvaldex/Valdex_Telemetry/releases/latest)
+and [sample CSV](examples/replay-demo.csv). Open **Load Log**, select the sample
+and scrub through seven readings. The maximum is 4.5 m at 0.75 seconds.
+Use **Export → Replayable frames** and reopen that JSONL to check the round trip.
+
+**Recording limits in 1.2.0** — The chart keeps a 6,000-frame window. Session
+exports use up to the last 200,000 input lines. VX flags partial sessions.
+JSONL contains normalized frames for the selected view. **Raw source** saves the
+retained text from all vehicles. Both can contain location information.
+Back up important recordings. Local storage can fill up or be cleared.
+
+Older recordings and imports need numeric timestamps such as `t_ms` (milliseconds)
+or `time_s` (seconds). Use a header for CSV and one record per line. Rows with no
+usable timestamp or a bad checksum are skipped. Older raw files may need the
+original field map. New local archives preserve accepted readings directly.
+
 ## Features
 
 - **Live mission-control dashboard** — mission clock (T±), flight-phase track
@@ -87,9 +105,10 @@ baro+accel Kalman filter yields a smoothed altitude and the velocity most
 flight computers don't transmit.
 
 **Share a flight.** From the Flight Log, **Share** produces a self-contained
-HTML replay (interactive, works offline — send it or host it) or a compact link
+HTML replay (interactive and offline) or, on a hosted website, a compact link
 that carries the flight in its own URL and opens straight into playback. No
-server, nothing uploaded.
+server, nothing uploaded. Shared replays are sampled previews. GPS coordinates
+are optional and off by default. Review event labels and names before sharing.
 
 **Real motor curves.** In **Sim Setup**, import a RASP `.eng` or RockSim `.rse`
 motor file (from thrustcurve.org) and the simulator flies the actual thrust
@@ -128,8 +147,8 @@ Transport (serial/sim) → Ingest (parse, normalize, validate) → Store (ring b
 ```
 
 `Transport` is an interface (`src/transport/types.ts`) with `WebSerialConnection`
-and `SimulatorConnection` today; a native `TauriSerialConnection` drops in later
-with zero changes above the transport layer. See [DISTRIBUTION.md](DISTRIBUTION.md)
+and `SimulatorConnection`, a native desktop `TauriSerialConnection`, and
+a spectator `WebSocketConnection`. See [DISTRIBUTION.md](DISTRIBUTION.md)
 for the desktop-app packaging plan.
 
 ## License

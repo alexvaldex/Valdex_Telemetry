@@ -23,7 +23,7 @@ export function resetCrcStats() {
  * allocation). Used by the live store, which snapshots at its UI tick rate
  * instead of per line — at 20–40 Hz across multiple streams this matters.
  */
-export function ingestLineInPlace(state: TelemetryState, line: string): void {
+export function ingestLineInPlace(state: TelemetryState, line: string): TelemetryFrameV1 | undefined {
   if (!state.peaks) state.peaks = {}; // tolerate states built before peaks existed
   state.rawLines.push(line);
   if (state.rawLines.length > MAX_RAW_LINES) state.rawLines.shift();
@@ -90,6 +90,7 @@ export function ingestLineInPlace(state: TelemetryState, line: string): void {
   if (typeof frame.lat === "number" && typeof frame.lon === "number") {
     latchPadOrigin(frame.lat, frame.lon);
   }
+  return frame;
 }
 
 /** Plausible bounds per field; a value outside its range (or non-finite) is
@@ -107,7 +108,7 @@ export const FIELD_BOUNDS: Record<string, [number, number]> = {
   temp_c: [-150, 200], pressure_pa: [0, 200000], humidity_pct: [0, 100],
 };
 
-function sanitizeFrame(frame: TelemetryFrameV1): void {
+export function sanitizeFrame(frame: TelemetryFrameV1): void {
   const f = frame as Record<string, unknown>;
   for (const key in FIELD_BOUNDS) {
     const v = f[key];

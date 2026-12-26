@@ -1,5 +1,5 @@
 import type { TelemetryFrameV1 } from "./types";
-import { verifyAndStrip } from "./crc";
+export { flightToFrames } from "./recording";
 
 /**
  * Shareable flight replays. Two outputs, both backend-free (this app is
@@ -15,50 +15,48 @@ export type SharePoint = { t: number; alt?: number; vel?: number; lat?: number; 
 export type ShareEvent = { t: number; label: string };
 export type ShareFlight = { name: string; startedAt?: number; pts: SharePoint[]; events: ShareEvent[] };
 
-/** Parse stored NDJSON flight lines back into V1 frames. */
-export function flightToFrames(rawLines: string[]): TelemetryFrameV1[] {
-  const frames: TelemetryFrameV1[] = [];
-  for (const line of rawLines) {
-    if (!line || !line.trim()) continue;
-    try {
-      const { payload, crc } = verifyAndStrip(line);
-      if (crc === "bad") continue;
-      const o = JSON.parse(payload);
-      if (o && o.v === 1 && typeof o.t_ms === "number") frames.push(o as TelemetryFrameV1);
-    } catch {
-      /* skip */
+/** The sample budget is soft: preserve both boundaries, extremes and all events.
+ * Keep the actual measurements at retained indices, without display rounding. */
+export function toShareFlight(name: string, frames: TelemetryFrameV1[], max = 600, includeGps = false): ShareFlight {
+  const events: ShareEvent[] = [];
+  const keep = new Set<number>();
+  let highest = -Infinity, fastest = -Infinity, hi = -1, fast = -1;
+  frames.forEach((f, i) => {
+    if (typeof f.event === "string" && f.event.trim()) {
+      events.push({ t: f.t_ms, label: f.event.trim() });
+      keep.add(i);
     }
+    if (typeof f.alt_m === "number" && f.alt_m > highest) { highest = f.alt_m; hi = i; }
+    if (typeof f.vel_mps === "number" && Math.abs(f.vel_mps) > fastest) {
+      fastest = Math.abs(f.vel_mps);
+      fast = i;
+    }
+  });
+  if (hi >= 0) keep.add(hi);
+  if (fast >= 0) keep.add(fast);
+  const count = Math.min(frames.length, Math.max(2, Math.floor(max)));
+  for (let i = 0; i < count; i++) {
+    keep.add(Math.round(i * (frames.length - 1) / Math.max(1, count - 1)));
   }
-  frames.sort((a, b) => (a.t_ms ?? 0) - (b.t_ms ?? 0));
-  return frames;
+  const pts = Array.from(keep).sort((a, b) => a - b).map(i => {
+    const f = frames[i];
+    const p: SharePoint = { t: f.t_ms, alt: f.alt_m, vel: f.vel_mps };
+    if (includeGps && typeof f.lat === "number" && typeof f.lon === "number") {
+      p.lat = f.lat;
+      p.lon = f.lon;
+    }
+    return p;
+  });
+  return { name, pts, events };
 }
 
-/** Downsample to at most `max` points, always keeping frames that carry an event. */
-export function toShareFlight(name: string, frames: TelemetryFrameV1[], max = 600): ShareFlight {
-  const events: ShareEvent[] = [];
-  for (const f of frames) {
-    if (typeof f.event === "string" && f.event.trim()) events.push({ t: f.t_ms, label: f.event.trim() });
-  }
-  const keep = new Set<number>();
-  if (frames.length > max) {
-    const step = frames.length / max;
-    for (let i = 0; i < max; i++) keep.add(Math.floor(i * step));
-    frames.forEach((f, i) => { if (typeof f.event === "string" && f.event.trim()) keep.add(i); });
-  } else {
-    frames.forEach((_, i) => keep.add(i));
-  }
-  const r = (n?: number, d = 2) => (typeof n === "number" ? Math.round(n * 10 ** d) / 10 ** d : undefined);
-  const pts: SharePoint[] = [];
-  Array.from(keep).sort((a, b) => a - b).forEach((i) => {
-    const f = frames[i];
-    pts.push({ t: f.t_ms, alt: r(f.alt_m, 1), vel: r(f.vel_mps, 1), lat: r(f.lat, 6), lon: r(f.lon, 6) });
-  });
-  return { name, startedAt: frames[0]?.t_ms, pts, events };
+export function withoutCoordinates(sf: ShareFlight): ShareFlight {
+  return { ...sf, pts: sf.pts.map(({ t, alt, vel }) => ({ t, alt, vel })) };
 }
 
 /** Summary stats computed once for the HTML header. */
 function stats(sf: ShareFlight) {
-  let apogee = 0, maxVel = 0, t0 = sf.pts[0]?.t ?? 0, tN = sf.pts[sf.pts.length - 1]?.t ?? 0;
+  let apogee = -Infinity, maxVel = -Infinity, t0 = sf.pts[0]?.t ?? 0, tN = sf.pts[sf.pts.length - 1]?.t ?? 0;
   let hasGps = false;
   for (const p of sf.pts) {
     if (typeof p.alt === "number" && p.alt > apogee) apogee = p.alt;
@@ -126,6 +124,11 @@ export type ShareLink = { url: string; chars: number; tooBig: boolean };
 
 /** Build a `#flight=` URL. Flags tooBig when it exceeds a forum-safe length. */
 export async function encodeShareLink(sf: ShareFlight): Promise<ShareLink> {
+  const host = new URL(location.origin);
+  if (!["https:", "http:"].includes(host.protocol) ||
+      /(^|\.)localhost$|^127\.|^0\.0\.0\.0$|^\[::1\]$/.test(host.hostname)) {
+    throw new Error("Local app links cannot be opened by recipients");
+  }
   const json = encodeColumnar(sf);
   const gz = typeof (globalThis as any).CompressionStream === "function";
   const bytes = await gzip(json);
@@ -171,7 +174,7 @@ export function shareFlightToLines(sf: ShareFlight): string[] {
 export function buildReplayHTML(sf: ShareFlight): string {
   const s = stats(sf);
   const data = JSON.stringify(sf).replace(/</g, "\\u003c");
-  const fmt = (n: number) => (Number.isFinite(n) ? n.toLocaleString(undefined, { maximumFractionDigits: 0 }) : "—");
+  const fmt = (n: number) => (Number.isFinite(n) ? n.toLocaleString(undefined, { maximumFractionDigits: 3 }) : "—");
   const date = sf.startedAt ? new Date(sf.startedAt).toISOString().slice(0, 10) : "";
 
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
@@ -201,7 +204,7 @@ button:hover{border-color:var(--accent)}
 .foot a{color:var(--accent)}
 </style></head><body><div class="wrap">
 <h1>${escapeHtml(sf.name)}</h1>
-<div class="sub">Flight replay${date ? " · " + date : ""} · generated by VX Telemetry</div>
+<div class="sub">Sampled flight replay${date ? " · " + date : ""} · generated by VX Telemetry</div>
 <div class="tiles">
   <div class="tile"><div class="k">Apogee</div><div class="v">${fmt(s.apogeeM)} m</div></div>
   <div class="tile"><div class="k">Max velocity</div><div class="v">${fmt(s.maxVelMps)} m/s</div></div>
@@ -225,10 +228,11 @@ button:hover{border-color:var(--accent)}
 const D=${data};
 const P=D.pts, EV=D.events||[];
 const t0=P.length?P[0].t:0;
+const frac=i=>P.length>1?(P[i].t-t0)/(P[P.length-1].t-t0||1):0;
 const num=(a,k)=>a.map(p=>typeof p[k]==='number'?p[k]:null);
 const alt=num(P,'alt'),vel=num(P,'vel');
 function ext(a){let mn=Infinity,mx=-Infinity;for(const v of a)if(v!=null){if(v<mn)mn=v;if(v>mx)mx=v}if(!isFinite(mn)){mn=0;mx=1}if(mn===mx)mx=mn+1;return[mn,mx]}
-function path(a,w,h,pad){const[mn,mx]=ext(a);const n=a.length;let d='';let started=false;for(let i=0;i<n;i++){if(a[i]==null){started=false;continue}const x=pad+(i/(n-1))*(w-2*pad);const y=h-pad-((a[i]-mn)/(mx-mn))*(h-2*pad);d+=(started?'L':'M')+x.toFixed(1)+' '+y.toFixed(1)+' ';started=true}return{d,mn,mx}}
+function path(a,w,h,pad){const[mn,mx]=ext(a);const n=a.length;let d='';let started=false;for(let i=0;i<n;i++){if(a[i]==null){started=false;continue}const x=pad+frac(i)*(w-2*pad);const y=h-pad-((a[i]-mn)/(mx-mn))*(h-2*pad);d+=(started?'L':'M')+x.toFixed(1)+' '+y.toFixed(1)+' ';started=true}return{d,mn,mx}}
 function grid(svg,w,h,pad,mn,mx,unit){const g=[];for(let f=0;f<=4;f++){const y=h-pad-(f/4)*(h-2*pad);const val=Math.round(mn+(f/4)*(mx-mn));g.push('<line x1="'+pad+'" y1="'+y+'" x2="'+(w-pad)+'" y2="'+y+'" stroke="rgba(150,153,160,.1)"/>');g.push('<text x="6" y="'+(y-3)+'" fill="#62656c" font-size="11" font-family="ui-monospace">'+val+' '+unit+'</text>')}return g.join('')}
 function draw(id,a,unit,color){const svg=document.getElementById(id);const w=900,h=+svg.getAttribute('viewBox').split(' ')[3],pad=24;const{d,mn,mx}=path(a,w,h,pad);svg.innerHTML=grid(svg,w,h,pad,mn,mx,unit)+'<path d="'+d+'" fill="none" stroke="'+color+'" stroke-width="1.6"/>'+'<line id="'+id+'cur" x1="'+pad+'" y1="'+pad+'" x2="'+pad+'" y2="'+(h-pad)+'" stroke="#d8dbe0" stroke-width="1"/>';return{mn,mx,pad,w,h}}
 const A=draw('altc',alt,'m','#a2a6ae');const V=draw('velc',vel,'m/s','#ffb02e');
@@ -241,13 +245,13 @@ document.getElementById('events').innerHTML=EV.length?EV.map(e=>'<span class="ev
 const scrub=document.getElementById('scrub'),ro=document.getElementById('ro'),playB=document.getElementById('play');
 scrub.max=P.length-1;
 function setCur(id,X){const el=document.getElementById(id+'cur');if(el){el.setAttribute('x1',X);el.setAttribute('x2',X)}}
-function update(i){const p=P[i]||{};const pad=24,w=900;const X=pad+(i/(P.length-1))*(w-2*pad);setCur('altc',X);setCur('velc',X);ro.textContent='T+'+((p.t-t0)/1000).toFixed(1)+'s  '+(p.alt!=null?p.alt.toFixed(0)+'m ':'')+(p.vel!=null?p.vel.toFixed(0)+'m/s':'')}
+function update(i){const p=P[i]||{};const pad=24,w=900;const X=pad+frac(i)*(w-2*pad);setCur('altc',X);setCur('velc',X);ro.textContent='T+'+((p.t-t0)/1000).toFixed(1)+'s  '+(p.alt!=null?p.alt.toFixed(0)+'m ':'')+(p.vel!=null?p.vel.toFixed(0)+'m/s':'')}
 scrub.oninput=()=>update(+scrub.value);update(0);
 let playing=false,tm=null;
-playB.onclick=()=>{playing=!playing;playB.textContent=playing?'Pause':'Play';if(playing){tm=setInterval(()=>{let i=+scrub.value+2;if(i>=P.length-1){i=P.length-1;playing=false;playB.textContent='Play';clearInterval(tm)}scrub.value=i;update(i)},33)}else clearInterval(tm)};
+playB.onclick=()=>{playing=!playing;playB.textContent=playing?'Pause':'Play';if(playing){tm=setInterval(()=>{let i=+scrub.value+1;if(i>=P.length-1){i=P.length-1;playing=false;playB.textContent='Play';clearInterval(tm)}scrub.value=i;update(i)},33)}else clearInterval(tm)};
 </script></body></html>`;
 }
 
-function escapeHtml(s: string): string {
+export function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] as string));
 }

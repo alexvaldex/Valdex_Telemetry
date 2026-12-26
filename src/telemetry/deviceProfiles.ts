@@ -39,7 +39,9 @@ export const DEVICE_PROFILES: DeviceProfile[] = [
 
 const KEY = "vx.deviceProfile";
 let activeId = "vx";
-let csvHeader: string[] | null = null;
+type CsvState = { header: string[] | null };
+const liveCsv: CsvState = { header: null };
+export function resetCsvHeader() { liveCsv.header = null; }
 
 export function loadDeviceProfile(): string {
   try {
@@ -56,7 +58,7 @@ export function getDeviceProfileId(): string {
 
 export function setDeviceProfile(id: string) {
   activeId = DEVICE_PROFILES.some((p) => p.id === id) ? id : "vx";
-  csvHeader = null; // a new device means a new header
+  resetCsvHeader();
   try { localStorage.setItem(KEY, activeId); } catch { /* ignore */ }
 }
 
@@ -87,18 +89,37 @@ function coerce(s: string): unknown {
   return isNumeric(t) ? Number(t) : t;
 }
 
-function parseCsv(payload: string): Record<string, unknown> | null {
+// One record per line. Support the quoted fields and doubled quotes VX exports.
+function csvCells(line: string): string[] {
+  if (!line.includes('"')) return line.split(",").map(t => t.trim());
+  const cells: string[] = [];
+  let value = "", quoted = false;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (c === '"') {
+      if (quoted && line[i + 1] === '"') { value += c; i++; }
+      else quoted = !quoted;
+    } else if (c === "," && !quoted) {
+      cells.push(value.trim());
+      value = "";
+    } else value += c;
+  }
+  return quoted ? [] : cells.concat(value.trim());
+}
+
+function parseCsv(payload: string, csv: CsvState = liveCsv): Record<string, unknown> | null {
   const line = payload.trim();
   if (!line.includes(",")) return null;
-  const tokens = line.split(",").map((t) => t.trim());
+  const tokens = csvCells(line);
   if (tokens.length < 2) return null;
 
   const numeric = tokens.filter(isNumeric).length;
   if (numeric === 0) {
     // All-text row → treat as a header and learn the columns.
-    csvHeader = tokens;
+    csv.header = tokens;
     return null;
   }
+  const csvHeader = csv.header;
   if (!csvHeader) return null; // data before any header — can't map yet
 
   // Emit RAW header keys. The fuzzy header → V1 mapping happens later
@@ -114,7 +135,7 @@ function parseCsv(payload: string): Record<string, unknown> | null {
 
 /** The most recently learned CSV header row (for the mapping preview UI). */
 export function getLastCsvHeader(): string[] | null {
-  return csvHeader;
+  return liveCsv.header;
 }
 
 /**
@@ -128,6 +149,12 @@ export function applyAutoHeaderMap(obj: Record<string, unknown>): Record<string,
   const userMapped = new Set(getFieldMap().map((m) => m.source));
   for (const key of Object.keys(obj)) {
     if (userMapped.has(key)) continue;
+    const seconds = obj[key];
+    if (obj.t_ms === undefined && typeof seconds === "number" && Number.isFinite(seconds) &&
+        /^(flighttime|time|t|elapsed)(s|sec|seconds)$/.test(key.toLowerCase().replace(/[^a-z0-9]/g, ""))) {
+      obj.t_ms = seconds * 1000;
+      continue;
+    }
     const target = matchHeader(key);
     if (target && obj[target] === undefined && obj[key] !== undefined) {
       obj[target] = obj[key];
@@ -147,6 +174,17 @@ function parseKeyVal(payload: string): Record<string, unknown> | null {
     }
   }
   return found ? obj : null;
+}
+
+// A file owns its header. Loading a file must not change the live transport.
+export function createFileParser() {
+  const csv: CsvState = { header: null };
+  return (payload: string) => {
+    const text = payload.trim();
+    if (text.startsWith("{")) return parseJson(text);
+    if (/^[A-Za-z_][\w.]*[=:]/.test(text)) return parseKeyVal(text);
+    return parseCsv(text, csv);
+  };
 }
 
 /** Parse one raw (CRC-stripped) line into a loose object per the active profile. */
@@ -180,8 +218,7 @@ function matchHeader(header: string): string | null {
   const h = raw.replace(/[^a-z0-9]/g, ""); // strip units/punct: "altitude(ft)" → "altitudeft"
   const hasFt = /ft|feet/.test(raw);
 
-  // Time — only map when it's clearly milliseconds (seconds can't be converted
-  // by a rename alone; those fall back to arrival-time ordering).
+  // Explicit seconds are converted in applyAutoHeaderMap before alias mapping.
   if (/(t_?ms|timems|millis|timestampms)/.test(h)) return "t_ms";
 
   // Altitude

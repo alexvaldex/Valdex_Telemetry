@@ -23,7 +23,7 @@ import { TauriSerialConnection, isTauri, listNativePorts } from "./transport/tau
 import { WebSocketConnection } from "./transport/webSocket";
 import { analyzeLine, exampleFrameLine } from "./telemetry/analyzeLine";
 import { liveStore } from "./telemetry/liveStore";
-import { saveFlight, listFlights, getFlight, deleteFlight, checkpointLiveFlight, clearLiveCheckpoint, recoverLiveFlight, type FlightMeta } from "./telemetry/flightLog";
+import { saveFlight, listFlights, getFlight, deleteFlight, checkpointLiveFlight, recoverLiveFlight, type FlightMeta } from "./telemetry/flightLog";
 import { startAlarm, stopAlarm } from "./audio/masterCaution";
 import {
   getRocketConfig,
@@ -40,7 +40,7 @@ import type { Model3D, UpAxis } from "./widgets/rocketModel";
 import { getFieldMap, saveFieldMap, getUnknownKeys, V1_TARGET_KEYS, type FieldMapping } from "./telemetry/fieldMap";
 import { DEVICE_PROFILES, loadDeviceProfile, setDeviceProfile, getLastCsvHeader, autoMapHeader } from "./telemetry/deviceProfiles";
 import {
-  flightToFrames,
+  flightToFrames, withoutCoordinates, escapeHtml,
   toShareFlight,
   buildReplayHTML,
   encodeShareLink,
@@ -51,7 +51,7 @@ import {
 import { speak } from "./audio/voice";
 import { loadAlertRules, saveAlertRules, ruleFires, RULE_FIELDS, type AlertRule } from "./telemetry/alertRules";
 import { setGhost } from "./telemetry/ghost";
-import { verifyAndStrip } from "./telemetry/crc";
+import { SessionRecording, recordedFrames } from "./telemetry/recording";
 import {
   loadSimProfile,
   saveSimProfile,
@@ -81,6 +81,7 @@ type PlaybackState = {
   mode: "live" | "playback";
   frames: TelemetryFrameV1[];
   rawLines: string[];
+  droppedLines?: number;
   idx: number;
   filename?: string;
   playing: boolean;
@@ -1033,11 +1034,15 @@ export default function App() {
     if (connStatus !== "connected") return;
     lastCheckpointCountRef.current = 0;
     const t = window.setInterval(() => {
-      const lines = logLinesRef.current;
-      if (lines.length > lastCheckpointCountRef.current) {
-        lastCheckpointCountRef.current = lines.length;
-        checkpointLiveFlight(sessionStartRef.current, lines.slice()).catch(() => {});
-      }
+      const session = recording.current;
+      if (session.total <= lastCheckpointCountRef.current) return;
+      const count = session.total;
+      lastCheckpointCountRef.current = count;
+      checkpointLiveFlight(sessionStartRef.current, session.snapshot()).catch(() => {
+        if (session !== recording.current) return;
+        lastCheckpointCountRef.current = 0;
+        pushAlert({ id: "save-failed", level: "warn", title: "Checkpoint failed", detail: "Export this session before closing. Check available storage." });
+      });
     }, 5000);
     return () => window.clearInterval(t);
   }, [connStatus]);
@@ -1198,7 +1203,7 @@ export default function App() {
 
   /** Logging buffer (renderer-only) */
   const sessionStartRef = useRef<number>(Date.now());
-  const logLinesRef = useRef<string[]>([]);
+  const recording = useRef(new SessionRecording());
   const [logCount, setLogCount] = useState(0);
 
   /** Link/health tracking */
@@ -1312,7 +1317,7 @@ export default function App() {
 
     setConnError(null);
     sessionStartRef.current = Date.now();
-    logLinesRef.current = [];
+    recording.current = new SessionRecording();
     setLogCount(0);
 
     lastLineAtRef.current = performance.now();
@@ -1333,10 +1338,6 @@ export default function App() {
             : new WebSerialConnection();
 
     const offLine = conn.onLine((line: string) => {
-      logLinesRef.current.push(line);
-      if (logLinesRef.current.length > 200000) logLinesRef.current = logLinesRef.current.slice(-200000);
-      setLogCount(logLinesRef.current.length);
-
       lastLineAtRef.current = performance.now();
 
       const now = performance.now();
@@ -1349,7 +1350,12 @@ export default function App() {
       lastFrameAtRef.current = now;
       if (Math.random() < 0.08) setLinkHealthTick((x) => x + 1);
 
-      liveStore.ingest(line);
+      const session = recording.current;
+      session.push(line, liveStore.ingest(line));
+      setLogCount(session.total);
+      if (session.dropped === 1) {
+        pushAlert({ id: "recording-limit", level: "warn", title: "Recording limit reached", detail: "Only the most recent 200,000 lines are retained. Earlier lines are being discarded." });
+      }
     });
 
     const offStatus = conn.onStatusChange((status) => {
@@ -1539,30 +1545,19 @@ export default function App() {
     }
   }
 
-  /** Playback loader (.jsonl) */
-  function loadLinesIntoPlayback(lines: string[], filename: string) {
-    const frames: TelemetryFrameV1[] = [];
-    const rawLines: string[] = [];
-
-    for (const line of lines) {
-      if (!line.trim()) continue;
-      rawLines.push(line);
-      try {
-        const { payload, crc } = verifyAndStrip(line);
-        if (crc === "bad") continue; // corrupt on the wire — never replay it
-        const obj = JSON.parse(payload);
-        if (obj && obj.v === 1 && typeof obj.t_ms === "number") frames.push(obj as TelemetryFrameV1);
-      } catch {
-        // ignore
-      }
+  /** File import and archive playback use one decoder, independent of live state. */
+  function loadLinesIntoPlayback(rawLines: string[], filename: string, captured?: TelemetryFrameV1[], droppedLines = 0) {
+    const frames = captured ? captured.slice().sort((a, b) => a.t_ms - b.t_ms) : flightToFrames(rawLines);
+    if (!frames.length) {
+      window.alert("No readable timestamped frames. Check the CSV header, time units or field mapping.");
+      return;
     }
-
-    frames.sort((a, b) => (a.t_ms ?? 0) - (b.t_ms ?? 0));
-
+    setVehicleFilter(null);
     setPlayback({
       mode: "playback",
       frames,
       rawLines,
+      droppedLines,
       idx: 0,
       filename,
       playing: false,
@@ -1574,8 +1569,12 @@ export default function App() {
   }
 
   async function onLoadLogFile(file: File) {
-    const text = await file.text();
-    loadLinesIntoPlayback(text.split(/\r?\n/), file.name);
+    try {
+      const text = await file.text();
+      loadLinesIntoPlayback(text.split(/\r\n?|\n/), file.name);
+    } catch {
+      window.alert("Cannot read this file. Choose a text log or CSV.");
+    }
   }
 
   /** ---------- Persistent flight log ---------- */
@@ -1588,29 +1587,21 @@ export default function App() {
   }
 
   async function saveCurrentFlight() {
-    const raw = logLinesRef.current;
-    if (!raw.length) return;
+    const session = recording.current;
+    if (!session.size) return;
     try {
-      await saveFlight({ startedAt: sessionStartRef.current, rawLines: [...raw] });
-      await clearLiveCheckpoint().catch(() => {});
+      await saveFlight(session.snapshot(), sessionStartRef.current);
       await refreshFlights();
     } catch (e) {
       console.error("[flightLog] save failed", e);
+      window.alert("Could not archive this recording. Export the session before reconnecting or closing VX.");
     }
   }
 
   async function overlayFlightFromLog(id: string) {
     const rec = await getFlight(id);
     if (!rec) return;
-    const frames: TelemetryFrameV1[] = [];
-    for (const line of rec.rawLines) {
-      try {
-        const { payload, crc } = verifyAndStrip(line);
-        if (crc === "bad") continue;
-        const obj = JSON.parse(payload);
-        if (obj && obj.v === 1 && typeof obj.t_ms === "number") frames.push(obj as TelemetryFrameV1);
-      } catch { /* skip */ }
-    }
+    const frames = recordedFrames(rec);
     if (!frames.length) {
       window.alert("That flight has no parseable frames to overlay.");
       return;
@@ -1624,7 +1615,7 @@ export default function App() {
     try {
       const rec = await getFlight(id);
       if (rec) {
-        loadLinesIntoPlayback(rec.rawLines, rec.name);
+        loadLinesIntoPlayback(rec.rawLines, rec.name, rec.frames, rec.droppedLines);
         setFlightLogOpen(false);
       }
     } catch (e) {
@@ -1645,9 +1636,9 @@ export default function App() {
   async function shareFlightFromLog(id: string) {
     const rec = await getFlight(id);
     if (!rec) return;
-    const frames = flightToFrames(rec.rawLines);
+    const frames = recordedFrames(rec).slice().sort((a, b) => a.t_ms - b.t_ms);
     if (!frames.length) { window.alert("That flight has no parseable frames to share."); return; }
-    setShareData(toShareFlight(rec.name, frames));
+    setShareData(toShareFlight(rec.name, frames, 600, true));
   }
 
   /** Load a shared flight (from a #flight= link) straight into playback. */
@@ -1679,8 +1670,7 @@ export default function App() {
   }, [playback.mode, playback.playing, playback.speed, playback.frames.length]);
 
   /** Derived events */
-  const derivedEvents = useMemo<DerivedEvent[]>(() => {
-    const frames = display.frames;
+  function eventsFor(frames: TelemetryFrameV1[], withLatched = false): DerivedEvent[] {
     if (!frames.length) return [];
 
     const events: DerivedEvent[] = [];
@@ -1706,7 +1696,7 @@ export default function App() {
     // waits and early event frames (LIFTOFF!) scroll out — without this the
     // mission clock would reset to T− mid-flight. Latched events map to the
     // nearest buffered frame for jump/freeze; dedupe below keeps the earliest.
-    if (playback.mode !== "playback") {
+    if (withLatched) {
       for (const le of telemetry.events) {
         if (!matchVid(le as unknown as TelemetryFrameV1)) continue;
         const label = le.event;
@@ -1755,6 +1745,10 @@ export default function App() {
       });
 
     return Array.from(byId.values()).sort((a, b) => a.idx - b.idx);
+  }
+
+  const derivedEvents = useMemo(() => {
+    return eventsFor(display.frames, playback.mode !== "playback");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [display.frames, telemetry.events, playback.mode, vehicleFilter]);
 
@@ -1769,16 +1763,31 @@ export default function App() {
     }
   }
 
+  /** The chart's 6k window is not a recording. Use the retained session or the open file. */
+  function exportFrames() {
+    if (playback.mode === "playback") return display.frames;
+    const frames = recording.current.frames();
+    return vehicleFilter ? frames.filter(matchVid) : frames;
+  }
+
+  const exportPreview = exportOpen ? exportFrames() : [];
+  const archiveSource = playback.mode === "playback" ? playback.rawLines : null;
+
   /** Export current session logs */
   function exportSessionJSONL() {
     const started = new Date(sessionStartRef.current);
     const stamp = started.toISOString().replace(/[:.]/g, "-").split("Z")[0];
     const filename = `valdex_session_${stamp}.jsonl`;
-    downloadTextFile(filename, logLinesRef.current.join("\n"), "text/plain");
+    const frames = exportFrames();
+    if (!frames.length) {
+      window.alert("No accepted frames. Use Export → Raw source to keep the received text.");
+      return;
+    }
+    downloadTextFile(filename, frames.map(f => JSON.stringify(f)).join("\n"), "application/x-ndjson");
   }
 
   function exportFramesCSV() {
-    const frames = display.frames; // filtered to the selected vehicle
+    const frames = exportFrames(); // filtered to the selected vehicle
     const started = new Date(sessionStartRef.current);
     const stamp = started.toISOString().replace(/[:.]/g, "-").split("Z")[0];
     const filename = `valdex_frames_${stamp}.csv`;
@@ -1787,7 +1796,7 @@ export default function App() {
 
   /** Export the GPS track as KML for Google Earth / recovery planning. */
   function exportKML() {
-    const src = display.frames; // filtered to the selected vehicle
+    const src = exportFrames(); // filtered to the selected vehicle
     const gps = src.filter((f) => typeof f.lat === "number" && typeof f.lon === "number");
     if (!gps.length) {
       window.alert("No GPS data in this session to export.");
@@ -1830,7 +1839,7 @@ export default function App() {
 
   /** Export the GPS track as GPX — supported by nearly every GPS/mapping app. */
   function exportGPX() {
-    const src = display.frames; // filtered to the selected vehicle
+    const src = exportFrames(); // filtered to the selected vehicle
     const gps = src.filter((f) => typeof f.lat === "number" && typeof f.lon === "number");
     if (!gps.length) {
       window.alert("No GPS data in this session to export.");
@@ -1871,7 +1880,7 @@ ${trkpts}
 
   /** Open a print-ready mission report (browser Print → Save as PDF). */
   function openFlightReport() {
-    const frames = display.frames; // filtered to the selected vehicle
+    const frames = exportFrames(); // filtered to the selected vehicle
     if (!frames.length) {
       window.alert("No flight data to report.");
       return;
@@ -1881,11 +1890,12 @@ ${trkpts}
     const m2ft = (m?: number) => (typeof m === "number" ? `${m.toFixed(1)} m / ${(m * 3.28084).toFixed(0)} ft` : "—");
     const mps = (v?: number) => (typeof v === "number" ? `${v.toFixed(1)} m/s / ${(v * 3.28084).toFixed(0)} ft/s` : "—");
     const secs = (x?: number) => (typeof x === "number" ? `${x.toFixed(1)} s` : "—");
-    const liftoff = derivedEvents.find((e) => e.id === "LIFTOFF");
-    const evRows = derivedEvents
+    const reportEvents = eventsFor(frames);
+    const liftoff = reportEvents.find((e) => e.id === "LIFTOFF");
+    const evRows = reportEvents
       .map((e) => {
         const tPlus = liftoff ? ((e.t_ms - liftoff.t_ms) / 1000).toFixed(1) : "—";
-        return `<tr><td>${e.id}</td><td>T+ ${tPlus} s</td><td>${e.label}</td></tr>`;
+        return `<tr><td>${e.id}</td><td>T+ ${tPlus} s</td><td>${escapeHtml(e.label)}</td></tr>`;
       })
       .join("");
     const rows = [
@@ -1908,7 +1918,7 @@ ${trkpts}
       window.alert("Popup blocked — allow popups to generate the report.");
       return;
     }
-    w.document.write(`<!DOCTYPE html><html><head><title>VX Flight Report — ${cfg.name}</title>
+    w.document.write(`<!DOCTYPE html><html><head><title>VX Flight Report — ${escapeHtml(cfg.name)}</title>
 <style>
   body { font-family: "Helvetica Neue", Arial, sans-serif; color: #111; margin: 40px; }
   h1 { font-size: 22px; letter-spacing: 0.08em; text-transform: uppercase; margin: 0; }
@@ -1921,8 +1931,9 @@ ${trkpts}
   .btn { margin: 24px 0; padding: 10px 18px; font-size: 13px; cursor: pointer; }
   @media print { .btn { display: none; } }
 </style></head><body>
-  <h1>Flight Report — ${cfg.name}</h1>
-  <div class="sub">${new Date(sessionStartRef.current).toLocaleString()} · ${cfg.stages === 2 ? "Two-stage" : "Single-stage"} · Recovery: ${cfg.recovery} · ${playback.mode === "playback" ? `Playback: ${playback.filename ?? ""}` : "Live session"}</div>
+  <h1>Flight Report — ${escapeHtml(cfg.name)}</h1>
+  <div class="sub">${playback.mode === "playback" ? "Current dashboard settings" : new Date(sessionStartRef.current).toLocaleString()} · ${cfg.stages === 2 ? "Two-stage" : "Single-stage"} · Recovery: ${escapeHtml(String(cfg.recovery))} · ${playback.mode === "playback" ? `Playback: ${escapeHtml(playback.filename ?? "")}` : "Live session"}</div>
+  ${(playback.mode === "playback" ? playback.droppedLines : recording.current.dropped) ? "<p>Partial recording. Earlier lines exceeded the session limit.</p>" : ""}
   <button class="btn" onclick="window.print()">Print / Save as PDF</button>
   <h2>Performance</h2>
   <table>${rows}</table>
@@ -3474,7 +3485,7 @@ ${trkpts}
             Load Log
             <input
               type="file"
-              accept=".jsonl,.txt,.log"
+              accept=".csv,.jsonl,.ndjson,.txt,.log"
               style={{ display: "none" }}
               onChange={(e) => {
                 const f = e.target.files?.[0];
@@ -3686,19 +3697,23 @@ ${trkpts}
       {/* Export Modal — asks which file format, then writes it */}
       {exportOpen && (
         <ExportModal
-          frameCount={display.frames.length}
-          rawCount={logCount}
-          hasGps={display.frames.some((f) => typeof f.lat === "number" && typeof f.lon === "number")}
+          frameCount={exportPreview.length}
+          rawCount={archiveSource?.length ?? recording.current.size}
+          dropped={archiveSource ? playback.droppedLines ?? 0 : recording.current.dropped}
+          hasGps={exportPreview.some((f) => typeof f.lat === "number" && typeof f.lon === "number")}
           onClose={() => setExportOpen(false)}
           onExport={(fmt) => {
-            if (fmt === "jsonl") exportSessionJSONL();
+            if (fmt === "source") {
+              const lines = archiveSource ?? recording.current.rawLines();
+              downloadTextFile("vx-source-" + Date.now() + ".txt", lines.join("\n"));
+            } else if (fmt === "jsonl") exportSessionJSONL();
             else if (fmt === "csv") exportFramesCSV();
             else if (fmt === "kml") exportKML();
             else if (fmt === "gpx") exportGPX();
             else if (fmt === "report") openFlightReport();
             else if (fmt === "share") {
-              const sf = toShareFlight("VX flight", display.frames);
-              downloadTextFile("vx-flight-replay.html", buildReplayHTML(sf), "text/html");
+              if (exportPreview.length) setShareData(toShareFlight("VX flight", exportPreview, 600, true));
+              else window.alert("No frames to share.");
             }
             setExportOpen(false);
           }}
@@ -3831,6 +3846,7 @@ function FlightLogModal(props: {
                       <div style={{ display: "flex", gap: 16, marginTop: 6, flexWrap: "wrap", fontFamily: "var(--vx-font-mono)", fontSize: 12, color: "var(--vx-fg-dim)" }}>
                         <span>APOGEE <b style={{ color: "var(--vx-go)" }}>{typeof f.apogeeM === "number" ? `${f.apogeeM.toFixed(0)} m` : "—"}</b></span>
                         <span>DUR <b style={{ color: "var(--vx-fg)" }}>{fmtDur(f.durationMs)}</b></span>
+                        {!!f.droppedLines && <span style={{ color: "var(--vx-caution)" }}>PARTIAL · {f.droppedLines} lines dropped</span>}
                         <span>FRAMES <b style={{ color: "var(--vx-fg)" }}>{f.frameCount}</b></span>
                       </div>
                     </div>
@@ -3862,16 +3878,25 @@ function FlightLogModal(props: {
  * straight into playback. No backend — the link carries the (downsampled,
  * gzipped) flight in its hash. */
 function ShareModal(props: { flight: ShareFlight; onClose: () => void }) {
+  const [gps, setGps] = useState(false);
+  const flight = useMemo(() => gps ? props.flight : withoutCoordinates(props.flight), [gps, props.flight]);
   const [link, setLink] = useState<{ url: string; chars: number; tooBig: boolean } | null>(null);
   const [copied, setCopied] = useState(false);
   const [linkErr, setLinkErr] = useState(false);
 
   useEffect(() => {
-    encodeShareLink(props.flight).then(setLink).catch(() => setLinkErr(true));
-  }, [props.flight]);
+    let cancelled = false;
+    setLink(null);
+    setLinkErr(false);
+    setCopied(false);
+    if (isTauri()) return;
+    encodeShareLink(flight).then(value => { if (!cancelled) setLink(value); })
+      .catch(() => { if (!cancelled) setLinkErr(true); });
+    return () => { cancelled = true; };
+  }, [flight]);
 
   function downloadHTML() {
-    const html = buildReplayHTML(props.flight);
+    const html = buildReplayHTML(flight);
     const safe = props.flight.name.replace(/[^\w.-]+/g, "_").slice(0, 40) || "flight";
     downloadTextFile(`${safe}-replay.html`, html, "text/html");
   }
@@ -3901,9 +3926,14 @@ function ShareModal(props: { flight: ShareFlight; onClose: () => void }) {
         <div className="vx-settings-body">
           <div className="vx-card">
             <div className="vx-card-title">Replay file (recommended)</div>
+            {props.flight.pts.some(p => p.lat != null && p.lon != null) && (
+              <label style={{ display: "block", margin: "12px 0" }}>
+                <input type="checkbox" checked={gps} onChange={e => { setLink(null); setGps(e.target.checked); }} /> Include GPS coordinates and ground track
+              </label>
+            )}
+            <p className="vx-help">Check the flight name and event labels for private details. Replays are sampled. Use CSV for analysis.</p>
             <div className="vx-help">
-              A self-contained HTML page with an interactive replay — charts, ground track, event
-              timeline, and a scrubber. Works offline; host it or send the file. Best for any flight.
+              Save interactive charts and events as a standalone HTML file. Recipients can open it offline.
             </div>
             <button className="vx-btn vx-btn-primary" style={{ marginTop: 10 }} onClick={downloadHTML}>
               Download replay (HTML)
@@ -3913,11 +3943,10 @@ function ShareModal(props: { flight: ShareFlight; onClose: () => void }) {
           <div className="vx-card">
             <div className="vx-card-title">Shareable link</div>
             <div className="vx-help">
-              The flight is packed into the link itself (no server). Great for a quick forum or chat
-              share; long flights are downsampled to fit.
+              Anyone with the link can read the embedded replay. Recipients need access to the same VX website.
             </div>
-            {linkErr ? (
-              <div style={{ fontSize: 12, color: "var(--vx-caution)", marginTop: 10 }}>Couldn't build a link on this browser — use the HTML file.</div>
+            {isTauri() || linkErr ? (
+              <div style={{ fontSize: 12, color: "var(--vx-caution)", marginTop: 10 }}>A shareable web address is unavailable here. Send the offline HTML file instead.</div>
             ) : !link ? (
               <div className="vx-help" style={{ marginTop: 10 }}>Building link…</div>
             ) : (
@@ -3986,7 +4015,7 @@ function ContextMenu(props: {
       <div className="vx-menu-item" onClick={props.onExportJSONL}>
         <div>
           <div style={{ fontWeight: 900 }}>Export JSONL</div>
-          <div className="vx-menu-muted">Raw telemetry session</div>
+          <div className="vx-menu-muted">Replayable telemetry frames</div>
         </div>
       </div>
 
@@ -5408,11 +5437,12 @@ function ToggleRow(props: { label: string; hint?: string; on: boolean; onToggle:
 
 /** ---------- ExportModal ----------
  * Single export entry point: pick a format, then write the file. */
-type ExportFormat = "jsonl" | "csv" | "kml" | "gpx" | "report" | "share";
+type ExportFormat = "source" | "jsonl" | "csv" | "kml" | "gpx" | "report" | "share";
 
 function ExportModal(props: {
   frameCount: number;
   rawCount: number;
+  dropped: number;
   hasGps: boolean;
   onClose: () => void;
   onExport: (fmt: ExportFormat) => void;
@@ -5421,7 +5451,8 @@ function ExportModal(props: {
 
   const OPTIONS: Array<{ id: ExportFormat; name: string; ext: string; desc: string; disabled?: boolean; note?: string }> = [
     { id: "share", name: "Shareable replay", ext: ".html", desc: "Self-contained interactive replay — send it or host it. Works offline." },
-    { id: "jsonl", name: "Raw telemetry", ext: ".jsonl", desc: `Every received line, exactly as it arrived (${props.rawCount} lines).` },
+    { id: "jsonl", name: "Replayable frames", ext: ".jsonl", desc: `Accepted samples for the selected view (${props.frameCount} frames). Includes recorded GPS fields.` },
+    { id: "source", name: "Raw source", ext: ".txt", desc: `Retained source text for all vehicles (${props.rawCount} lines). May contain GPS and identifiers.` },
     { id: "csv", name: "Frames", ext: ".csv", desc: `Parsed frames as a spreadsheet (${props.frameCount} frames).` },
     {
       id: "kml", name: "GPS track", ext: ".kml", desc: "Opens in Google Earth Pro or earth.google.com.",
@@ -5443,7 +5474,8 @@ function ExportModal(props: {
         </div>
 
         <div className="vx-settings-body">
-          <div className="vx-help" style={{ marginBottom: 12 }}>What file format do you want?</div>
+          <div className="vx-help" style={{ marginBottom: 12 }}>Choose a format. Only shareable replays omit coordinates by default.</div>
+          {props.dropped > 0 && <p role="alert" style={{ color: "var(--vx-caution)" }}>Partial recording. The first {props.dropped.toLocaleString()} lines were discarded.</p>}
           <div className="vx-export-list">
             {OPTIONS.map((o) => (
               <button
@@ -5632,7 +5664,7 @@ function CommandPalette(props: {
   const commands = [
     { id: "settings", name: "Open Settings", hint: "Theme, units, battery, 3D model", run: props.onOpenSettings },
     { id: "mode", name: props.locked ? "Unlock (Build Mode)" : "Lock (Flight Mode)", hint: "Toggle layout lock", run: props.onToggleMode },
-    { id: "jsonl", name: "Export JSONL", hint: "Raw telemetry session", run: props.onExportJSONL },
+    { id: "jsonl", name: "Export JSONL", hint: "Replayable telemetry frames", run: props.onExportJSONL },
     { id: "csv", name: "Export CSV", hint: "Parsed frames table", run: props.onExportCSV },
     { id: "close", name: "Close", hint: "Esc", run: props.onClose },
   ];

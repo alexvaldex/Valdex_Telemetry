@@ -1,28 +1,20 @@
-/**
- * Persistent flight log (IndexedDB).
- *
- * Each flight stores its raw NDJSON lines plus computed metadata so the log
- * list can show apogee / duration / frame count without re-parsing. Raw lines
- * are the source of truth — reloading a flight replays them through the same
- * ingest pipeline used for live telemetry.
- */
-
-import { verifyAndStrip } from "./crc";
+/** IndexedDB flight log. New records retain raw lines and normalized frames.
+ * Older records are still readable without an IndexedDB migration. */
+import { recordedFrames, type Recording } from "./recording";
 
 export type FlightMeta = {
   id: string;
   name: string;
-  savedAt: number;      // epoch ms
-  startedAt: number;    // epoch ms (session start)
+  savedAt: number; // epoch ms
+  startedAt: number; // epoch ms (session start)
   frameCount: number;
   rawCount: number;
-  durationMs?: number;  // last t_ms - first t_ms
+  droppedLines?: number;
+  durationMs?: number; // last t_ms - first t_ms
   apogeeM?: number;
 };
 
-export type FlightRecord = FlightMeta & {
-  rawLines: string[];
-};
+export type FlightRecord = FlightMeta & Recording;
 
 const DB_NAME = "vx-telemetry";
 const STORE = "flights";
@@ -48,116 +40,116 @@ function tx<T>(mode: IDBTransactionMode, fn: (store: IDBObjectStore) => IDBReque
       new Promise<T>((resolve, reject) => {
         const t = db.transaction(STORE, mode);
         const store = t.objectStore(STORE);
-        const req = fn(store);
-        req.onsuccess = () => resolve(req.result as T);
-        req.onerror = () => reject(req.error);
-        t.oncomplete = () => db.close();
-      })
+        t.onabort = () => {
+          db.close();
+          reject(t.error ?? new Error("Flight storage transaction aborted"));
+        };
+        try {
+          const req = fn(store);
+          t.oncomplete = () => {
+            db.close();
+            resolve(req.result);
+          };
+        } catch (err) {
+          t.abort();
+          reject(err);
+        }
+      }),
   );
 }
 
-/** Derive metadata from raw NDJSON lines. */
-export function summarizeRawLines(rawLines: string[]): { frameCount: number; durationMs?: number; apogeeM?: number } {
-  let frameCount = 0;
-  let firstT: number | undefined;
-  let lastT: number | undefined;
+const LIVE_ID = "__live_session__";
+
+function summarize(record: Recording) {
+  const frames = recordedFrames(record);
   let apogeeM: number | undefined;
-
-  for (const line of rawLines) {
-    try {
-      // Lines may carry a *XXXX CRC suffix — corrupt ones don't count.
-      const { payload, crc } = verifyAndStrip(line);
-      if (crc === "bad") continue;
-      const o = JSON.parse(payload);
-      if (o && o.v === 1 && typeof o.t_ms === "number") {
-        frameCount++;
-        if (firstT === undefined) firstT = o.t_ms;
-        lastT = o.t_ms;
-        if (typeof o.alt_m === "number" && (apogeeM === undefined || o.alt_m > apogeeM)) apogeeM = o.alt_m;
-      }
-    } catch {
-      // ignore non-frame lines
-    }
+  for (const f of frames) {
+    if (typeof f.alt_m === "number" && (apogeeM === undefined || f.alt_m > apogeeM)) apogeeM = f.alt_m;
   }
-
   return {
-    frameCount,
-    durationMs: firstT !== undefined && lastT !== undefined ? lastT - firstT : undefined,
+    frameCount: frames.length,
     apogeeM,
+    durationMs: frames.length ? frames[frames.length - 1].t_ms - frames[0].t_ms : undefined,
   };
 }
 
-export async function saveFlight(params: { name?: string; startedAt: number; rawLines: string[] }): Promise<FlightMeta> {
-  const s = summarizeRawLines(params.rawLines);
+export function summarizeRawLines(rawLines: string[]) {
+  return summarize({ rawLines });
+}
+
+function recordFor(session: Recording, startedAt: number, name?: string, live = false): FlightRecord {
   const savedAt = Date.now();
-  const id = `flt_${savedAt}_${Math.random().toString(36).slice(2, 7)}`;
-  const rec: FlightRecord = {
-    id,
-    name: params.name ?? new Date(params.startedAt).toLocaleString(),
+  return {
+    ...session,
+    ...summarize(session),
+    startedAt,
     savedAt,
-    startedAt: params.startedAt,
-    frameCount: s.frameCount,
-    rawCount: params.rawLines.length,
-    durationMs: s.durationMs,
-    apogeeM: s.apogeeM,
-    rawLines: params.rawLines,
+    rawCount: session.rawLines.length,
+    name: name ?? new Date(startedAt).toLocaleString(),
+    id: live ? LIVE_ID : `flt_${savedAt}_${Math.random().toString(36).slice(2, 7)}`,
   };
-  await tx("readwrite", (store) => store.put(rec));
-  const { rawLines, ...meta } = rec;
+}
+
+function metadata(record: FlightRecord): FlightMeta {
+  const { rawLines, frames, ...meta } = record;
+  if (!frames && !meta.frameCount) return { ...meta, ...summarize({ rawLines }) };
   return meta;
 }
 
+// Archive and clear this session's checkpoint in a single transaction.
+// Another tab or a new session may already have started recording.
+export async function saveFlight(session: Recording, startedAt: number, name?: string): Promise<FlightMeta> {
+  const record = recordFor(session, startedAt, name);
+  await tx("readwrite", (store) => {
+    const previous = store.get(LIVE_ID);
+    previous.onsuccess = () => {
+      if (previous.result?.startedAt === startedAt) store.delete(LIVE_ID);
+    };
+    return store.put(record);
+  });
+  return metadata(record);
+}
+
 export async function listFlights(): Promise<FlightMeta[]> {
-  const all = await tx<FlightRecord[]>("readonly", (store) => store.getAll() as IDBRequest<FlightRecord[]>);
-  return all
-    .filter((r) => r.id !== LIVE_ID)
-    .map(({ rawLines, ...meta }) => meta)
-    .sort((a, b) => b.savedAt - a.savedAt);
+  // Walk records individually to avoid retaining every recording in memory.
+  const flights: FlightMeta[] = [];
+  await tx("readonly", (store) => {
+    const request = store.openCursor();
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (!cursor) return;
+      if (cursor.key !== LIVE_ID) flights.push(metadata(cursor.value));
+      cursor.continue();
+    };
+    return request;
+  });
+  return flights.sort((a, b) => b.savedAt - a.savedAt);
 }
 
 export async function getFlight(id: string): Promise<FlightRecord | undefined> {
-  return tx<FlightRecord | undefined>("readonly", (store) => store.get(id) as IDBRequest<FlightRecord | undefined>);
+  return tx("readonly", (store) => store.get(id));
 }
 
-/* ---------------- Crash-safe live checkpointing ----------------
- * The in-progress session is checkpointed under a fixed id every few seconds
- * while connected. A clean disconnect archives the flight and clears the
- * checkpoint; a crash / closed tab leaves it behind, and the next launch
- * recovers it into a normal flight-log entry. Flight data is never lost.
- */
-
-const LIVE_ID = "__live_session__";
-
-export async function checkpointLiveFlight(startedAt: number, rawLines: string[]): Promise<void> {
-  const s = summarizeRawLines(rawLines);
-  const rec: FlightRecord = {
-    id: LIVE_ID,
-    name: `LIVE ${new Date(startedAt).toLocaleString()}`,
-    savedAt: Date.now(),
-    startedAt,
-    frameCount: s.frameCount,
-    rawCount: rawLines.length,
-    durationMs: s.durationMs,
-    apogeeM: s.apogeeM,
-    rawLines,
-  };
-  await tx("readwrite", (store) => store.put(rec));
+export async function checkpointLiveFlight(startedAt: number, session: Recording): Promise<void> {
+  const record = recordFor(session, startedAt, undefined, true);
+  await tx("readwrite", (store) => store.put(record));
 }
 
-export async function clearLiveCheckpoint(): Promise<void> {
-  await tx("readwrite", (store) => store.delete(LIVE_ID) as unknown as IDBRequest<undefined>);
-}
-
-/** Recover an orphaned checkpoint into a real flight entry. Returns its meta, or null. */
 export async function recoverLiveFlight(): Promise<FlightMeta | null> {
-  const rec = await tx<FlightRecord | undefined>("readonly", (store) => store.get(LIVE_ID) as IDBRequest<FlightRecord | undefined>);
-  if (!rec || !rec.rawLines?.length) return null;
-  await tx("readwrite", (store) => store.delete(LIVE_ID) as unknown as IDBRequest<undefined>);
-  return saveFlight({
-    name: `Recovered · ${new Date(rec.startedAt).toLocaleString()}`,
-    startedAt: rec.startedAt,
-    rawLines: rec.rawLines,
+  let recovered: FlightMeta | null = null;
+  await tx("readwrite", (store) => {
+    const req = store.get(LIVE_ID);
+    req.onsuccess = () => {
+      const old: FlightRecord | undefined = req.result;
+      if (!old?.rawLines.length) return;
+      const record = recordFor(old, old.startedAt, "Recovered · " + new Date(old.startedAt).toLocaleString());
+      store.put(record);
+      store.delete(LIVE_ID);
+      recovered = metadata(record);
+    };
+    return req;
   });
+  return recovered;
 }
 
 export async function deleteFlight(id: string): Promise<void> {

@@ -1,0 +1,8 @@
+time_s,height_m,event
+0,0,START
+0.25,2.1,
+0.50,3.7,
+0.75,4.5,"Review, highest reading"
+1.00,3.6,
+1.25,1.9,
+1.50,0,END
