@@ -2,7 +2,10 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { IDBFactory } from "fake-indexeddb";
 import { getFlight, saveFlight } from "../telemetry/flightLog";
+import { resetCsvHeader } from "../telemetry/deviceProfiles";
+import { ingestLineInPlace } from "../telemetry/ingest";
 import { flightToFrames } from "../telemetry/recording";
+import { initialTelemetryState } from "../telemetry/store";
 import { buildReplayHTML, toShareFlight } from "../telemetry/shareFlight";
 import demo from "../../examples/replay-demo.csv?raw";
 
@@ -58,7 +61,7 @@ test("key=value lines convert feet and leave empty values missing", () => {
 
 test("the flight log returns the original lines unchanged", async () => {
   vi.stubGlobal("indexedDB", new IDBFactory());
-  for (const name of ["blank-and-invalid.csv", "checksums.ndjson", "known-text-row.csv"]) {
+  for (const name of ["blank-and-invalid.csv", "checksums.ndjson", "text-row.csv"]) {
     const rawLines = fixture(name);
     const saved = await saveFlight({ rawLines }, 1);
     expect((await getFlight(saved.id))?.rawLines).toEqual(rawLines);
@@ -74,19 +77,50 @@ test("markup in an event label cannot add elements to a shared replay", () => {
   expect(html.match(/<\/script>/g)).toHaveLength(1);
 });
 
-// Known bugs, listed in docs/COMPATIBILITY.md. Change test.fails to test once fixed.
-test.fails("KNOWN BUG: Velocity (ft/s) converts to m/s", () => {
-  expect(flightToFrames(fixture("known-unit-in-header.csv"))[1].vel_mps).toBeCloseTo(15.24, 6);
+test("Velocity (ft/s) converts to m/s", () => {
+  expect(flightToFrames(fixture("feet-per-second.csv"))[1].vel_mps).toBeCloseTo(15.24, 6);
 });
 
-test.fails("KNOWN BUG: a text row does not discard the readings after it", () => {
-  expect(heights("known-text-row.csv")).toEqual([[0, 0], [1000, 5], [2000, 9]]);
+test("feet per second is recognized however it is written, and only there", () => {
+  const speed = (column: string) => flightToFrames([`time_s,${column}`, "1,100"])[0].vel_mps;
+  for (const column of ["velocity_fps", "Velocity (ft/s)", "Speed ft/sec", "vel_ft_s", "Speed (feet per second)"]) {
+    expect(speed(column), column).toBeCloseTo(30.48, 6);
+  }
+  for (const column of ["Velocity (m/s)", "vel_mps", "drift speed (m/s)", "Shift speed"]) {
+    expect(speed(column), column).toBe(100);
+  }
 });
 
-test.fails("KNOWN BUG: an empty JSON string is missing, not zero", () => {
-  expect(flightToFrames(fixture("known-empty-json.ndjson"))[0].alt_m).toBeUndefined();
+test("a text row does not discard the readings after it", () => {
+  expect(heights("text-row.csv")).toEqual([[0, 0], [1000, 5], [2000, 9]]);
 });
 
-test.fails("KNOWN BUG: a null field does not reject the rest of the line", () => {
-  expect(flightToFrames(fixture("known-null-json.ndjson"))).toMatchObject([{ t_ms: 0, batt_v: 8 }]);
+test("a real second header still takes effect", () => {
+  const frames = flightToFrames(["time_s,height_m", "0,1", "time_s,batt_v,height_m", "1,8,2"]);
+  expect(frames.map((f) => [f.t_ms, f.alt_m, f.batt_v])).toEqual([[0, 1, undefined], [1000, 2, 8]]);
+});
+
+test("text before the header does not stop the header being read", () => {
+  expect(flightToFrames(["Logger,export", "time_s,height_m", "1,5"]).map((f) => f.alt_m)).toEqual([5]);
+});
+
+test("a live stream without a time column handles stray text and new headers", () => {
+  resetCsvHeader();
+  const state = initialTelemetryState();
+  for (const line of ["height_m,batt_v", "1,8", "sensor,restart", "2,7", "batt_v,height_m", "6,3"]) {
+    ingestLineInPlace(state, line);
+  }
+  resetCsvHeader();
+  expect(state.frames.map((f) => [f.alt_m, f.batt_v])).toEqual([[1, 8], [2, 7], [3, 6]]);
+});
+
+test("an empty JSON string is missing, not zero", () => {
+  const [frame] = flightToFrames(fixture("empty-value.ndjson"));
+  expect(frame.alt_m).toBeUndefined();
+  expect(frame.batt_v).toBe(8);
+});
+
+test("a null or empty field does not reject the rest of the line", () => {
+  const frames = flightToFrames(fixture("null-value.ndjson"));
+  expect(frames).toEqual([{ v: 1, t_ms: 0, batt_v: 8 }, { v: 1, t_ms: 100, alt_m: 0, batt_v: 7 }]);
 });

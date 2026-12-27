@@ -39,9 +39,10 @@ export const DEVICE_PROFILES: DeviceProfile[] = [
 
 const KEY = "vx.deviceProfile";
 let activeId = "vx";
-type CsvState = { header: string[] | null };
-const liveCsv: CsvState = { header: null };
-export function resetCsvHeader() { liveCsv.header = null; }
+// `inUse` is set once a data row has been read with the current header.
+type CsvState = { header: string[] | null; inUse: boolean };
+const liveCsv: CsvState = { header: null, inUse: false };
+export function resetCsvHeader() { liveCsv.header = null; liveCsv.inUse = false; }
 
 export function loadDeviceProfile(): string {
   try {
@@ -115,8 +116,11 @@ function parseCsv(payload: string, csv: CsvState = liveCsv): Record<string, unkn
 
   const numeric = tokens.filter(isNumeric).length;
   if (numeric === 0) {
-    // All-text row → treat as a header and learn the columns.
-    csv.header = tokens;
+    // All-text row → a header, unless it is a stray note between data rows.
+    if (!csv.header || !csv.inUse || isReplacementHeader(tokens, csv.header)) {
+      csv.header = tokens;
+      csv.inUse = false;
+    }
     return null;
   }
   const csvHeader = csv.header;
@@ -130,7 +134,29 @@ function parseCsv(payload: string, csv: CsvState = liveCsv): Record<string, unkn
     const v = coerce(tokens[i]);
     if (v !== undefined) obj[csvHeader[i]] = v;
   }
-  return Object.keys(obj).length ? obj : null;
+  if (!Object.keys(obj).length) return null;
+  csv.inUse = true;
+  return obj;
+}
+
+const SECONDS_COLUMN = /^(flighttime|time|t|elapsed)(s|sec|seconds)$/;
+
+function isTimeColumn(name: string): boolean {
+  const mapped = getFieldMap().find((m) => m.source === name);
+  if (mapped) return mapped.target === "t_ms";
+  const h = name.toLowerCase().replace(/[^a-z0-9]/g, "");
+  return h === "t" || SECONDS_COLUMN.test(h) || matchHeader(name) === "t_ms";
+}
+
+/** Can this text row replace a header that data rows already use? A stray note
+ * must not, because every later row would then be read under the wrong names. */
+function isReplacementHeader(row: string[], current: string[]): boolean {
+  if (row.some(isTimeColumn)) return true;
+  if (current.some(isTimeColumn)) return false;
+  // Live streams may have no time column. Require mostly known column names.
+  const mapped = new Set(getFieldMap().map((m) => m.source));
+  const known = row.filter((name) => mapped.has(name) || matchHeader(name) !== null).length;
+  return known > row.length / 2;
 }
 
 /** The most recently learned CSV header row (for the mapping preview UI). */
@@ -151,7 +177,7 @@ export function applyAutoHeaderMap(obj: Record<string, unknown>): Record<string,
     if (userMapped.has(key)) continue;
     const seconds = obj[key];
     if (obj.t_ms === undefined && typeof seconds === "number" && Number.isFinite(seconds) &&
-        /^(flighttime|time|t|elapsed)(s|sec|seconds)$/.test(key.toLowerCase().replace(/[^a-z0-9]/g, ""))) {
+        SECONDS_COLUMN.test(key.toLowerCase().replace(/[^a-z0-9]/g, ""))) {
       obj.t_ms = seconds * 1000;
       continue;
     }
@@ -178,7 +204,7 @@ function parseKeyVal(payload: string): Record<string, unknown> | null {
 
 // A file owns its header. Loading a file must not change the live transport.
 export function createFileParser() {
-  const csv: CsvState = { header: null };
+  const csv: CsvState = { header: null, inUse: false };
   return (payload: string) => {
     const text = payload.trim();
     if (text.startsWith("{")) return parseJson(text);
@@ -213,6 +239,10 @@ export function autoMapHeader(headers: string[]): Record<string, string> {
   return out;
 }
 
+// fps, ftps, ft/s, ft_s, ft/sec, feet per second. "ft" must start a word, so
+// names such as "drift speed" do not match.
+const FEET_PER_SECOND = /fps|ftps|(^|[^a-z])(ft|feet|foot)[^a-z0-9]*(per)?[^a-z0-9]*s(ec(ond)?)?(?![a-z])/;
+
 function matchHeader(header: string): string | null {
   const raw = header.toLowerCase();
   const h = raw.replace(/[^a-z0-9]/g, ""); // strip units/punct: "altitude(ft)" → "altitudeft"
@@ -226,7 +256,7 @@ function matchHeader(header: string): string | null {
   if (h.includes("baroalt") || h.includes("alt") || h.includes("agl") || h.includes("height")) return hasFt ? "alt_ft" : "alt_m";
 
   // Velocity / speed
-  if (h.includes("vel") || h.includes("speed")) return /fps|ftps|ft_s/.test(raw) ? "vz_fps" : "vel_mps";
+  if (h.includes("vel") || h.includes("speed")) return FEET_PER_SECOND.test(raw) ? "vz_fps" : "vel_mps";
 
   // Battery / current  (Altus: battery_voltage; Featherweight: Batt V)
   if (h.includes("batt") || h.includes("vbat") || h === "vbat" || h.includes("voltage")) return "batt_v";
