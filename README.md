@@ -1,11 +1,14 @@
 # VX Telemetry
 
-**Universal ground station for rocketry telemetry.** Plug in a flight computer,
-altimeter, GPS, or radio — VX recognizes the stream and your data appears live
-on a mission-control dashboard. No parsing code required.
+**Ground station software for rocketry telemetry.** Read JSON, CSV or key=value
+data from a serial port, or open a recording, and see it on a live dashboard.
 
-Built for hobbyist high-power rocketeers and competition teams (IREC, FAR,
-NASA Student Launch), up to HPR L3 flight standards.
+Built for hobbyist and student rocketry teams. VX displays and records data. It
+is not a certified safety system. Do not use it as the only basis for launch,
+arming or recovery decisions.
+
+No specific flight computer, altimeter, GPS or radio has been verified yet. See
+[what has been tested](docs/COMPATIBILITY.md).
 
 ## Try a recording in one minute
 
@@ -38,15 +41,16 @@ original field map. New local archives preserve accepted readings directly.
 - **3D vehicle** — upload your own rocket CAD (`.glb`/`.stl`/`.obj`); it flies
   live from telemetry attitude and animates stage separation, drogue/main
   deploy, and boost through the actual flight events. Single or two-stage.
-- **Safety systems** — master-caution alarm (audio + flashing banner + ACK),
+- **Alerts** — master-caution alarm (audio + flashing banner + ACK),
   custom alert rules on any field, voice callouts for flight events.
 - **Data** — session auto-archive (IndexedDB flight log) with replay/scrub,
   JSONL/CSV/KML/GPX export, print-ready mission report (PDF via browser print),
   flight-event markers on every plot.
-- **Hardware-agnostic** — NDJSON frame contract with alias mapping plus an
-  in-app Field Map UI, so third-party firmware works without code changes.
+- **Flexible input** — a documented NDJSON format, recognized aliases and an
+  in-app Field Map for renaming other fields. Check units before relying on them.
 - **Simulator** — a full scripted flight (with GPS drift, attitude, pyro
-  events) built in, so the entire app works with nothing plugged in.
+  events) built in, so you can try the dashboard with nothing plugged in.
+  Its results are estimates and have not been validated against real flights.
 
 ## Quick start
 
@@ -94,14 +98,14 @@ Every widget has an **info (i) button** with wiring and troubleshooting help.
 ## Ingest formats & sharing
 
 VX isn't limited to its own NDJSON. Pick a **data format** (Serial toolbar):
-NDJSON, **CSV** (a header row is auto-mapped to the contract — most altimeter/
-logger exports just work), or **key=value**. Anything unmapped is fixable in
-**Field Map**.
+NDJSON, **CSV** (recognized column names are mapped from the header row), or
+**key=value**. Use **Field Map** to rename other columns. It does not convert
+units, and some units in CSV headers are read incorrectly. Check the
+[known import problems](docs/COMPATIBILITY.md#known-import-problems).
 
-**Events are gated properly.** Liftoff is accelerometer-gated, apogee is a
-debounced fused-velocity zero-crossing (not fooled by a lone baro spike), and a
-baro+accel Kalman filter yields a smoothed altitude and the velocity most
-flight computers don't transmit.
+**Events are estimated from the data.** Liftoff is accelerometer-gated, apogee is a
+debounced fused-velocity zero-crossing, and a baro+accel Kalman filter estimates
+smoothed altitude and velocity. These have been tested with synthetic data only.
 
 **Share a flight.** From the Flight Log, **Share** produces a self-contained
 HTML replay (interactive and offline) or, on a hosted website, a compact link
@@ -110,8 +114,8 @@ server, nothing uploaded. Shared replays are sampled previews. GPS coordinates
 are optional and off by default. Review event labels and names before sharing.
 
 **Real motor curves.** In **Sim Setup**, import a RASP `.eng` or RockSim `.rse`
-motor file (from thrustcurve.org) and the simulator flies the actual thrust
-curve — real spike, max-Q, and burnout velocity — not a flat average. A `.ork`
+motor file (from thrustcurve.org) and the simulator uses its thrust curve
+instead of a flat average. A `.ork`
 importer pulls diameter/mass/motor from an OpenRocket design as a starting
 point.
 

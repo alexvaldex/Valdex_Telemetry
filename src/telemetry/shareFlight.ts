@@ -222,7 +222,7 @@ button:hover{border-color:var(--accent)}
   </div>
 </div>
 <div class="card"><h2>Events</h2><div class="events" id="events"></div></div>
-<div class="foot">Made with <a href="https://github.com/alexvaldex/valdex-telemetry-windows-linux">VX Telemetry</a> — universal ground station for rocketry.</div>
+<div class="foot">Made with <a href="https://github.com/alexvaldex/valdex-telemetry-windows-linux">VX Telemetry</a> — ground station software for rocketry.</div>
 </div>
 <script>
 const D=${data};
