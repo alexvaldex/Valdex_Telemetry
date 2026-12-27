@@ -1,6 +1,8 @@
 # Changelog
 
-## 1.2.2 - Import accuracy (not released yet)
+## 1.2.2 - Import accuracy and flight lock
+
+**If you fly with "Flight (Locked)" mode, update.** In 1.2.0, widgets could still be dragged while that mode was on. They now stay put.
 
 **If you import CSV files with speed in ft/s, check your earlier results.** A column named `Velocity (ft/s)` was read as m/s, so speed showed about 3.3 times too high.
 
@@ -12,10 +14,12 @@
 
 Open the original file again to get corrected values. Flights recorded in 1.2.0 or later keep the readings saved at the time, so they are not recalculated.
 
+This version also includes everything listed under 1.2.1 below. That version was never published.
+
 ### Changed
 - The README and compatibility page now say what has been tested and what has not. No specific device is verified yet.
 
-## 1.2.1 - Flight lock and layout fixes
+## 1.2.1 - Flight lock and layout fixes (not published)
 
 **If you fly with "Flight (Locked)" mode, update.** In 1.2.0, widgets could still be dragged while that mode was on. They now stay put.
 
