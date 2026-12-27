@@ -107,7 +107,7 @@ export const WIDGETS: WidgetDef[] = [
     category: "Navigation",
     requires: ["lat", "lon"],
     hardwareHint: "GPS required (any module outputting lat/lon). Offline range map + recovery bearing/distance.",
-    defaultSize: { w: 6, h: 8 },
+    defaultSize: { w: 6, h: 9 },
     defaultView: "instrument",
     views: ["card", "instrument"],
     defaultTheme: { accent: "#a2a6ae" },

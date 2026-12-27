@@ -8,7 +8,7 @@ import { tiltDegFromQuat } from "./telemetry/attitude";
 import { detectFlightEvents } from "./telemetry/fusion";
 
 import { WIDGETS, WIDGETS_BY_CATEGORY, type WidgetId } from "./widgets/registry";
-import { WIDGET_HELP, learnMoreUrl } from "./widgets/widgetHelp";
+import { DOCS_URL, WIDGET_HELP, learnMoreUrl } from "./widgets/widgetHelp";
 import { TEMPLATES, templateLayout, type DashTemplate } from "./telemetry/templates";
 import type { UnitSystem } from "./units";
 import { renderWidget } from "./widgets/renderers";
@@ -351,9 +351,6 @@ type DerivedEvent = {
 const GRID_COLS = 12;
 const BAUD_RATES = [9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600];
 
-// Wrap GridLayout to avoid type errors in some TS setups
-const RGL: any = GridLayout;
-
 /** ---------- Header helpers ---------- */
 const M_TO_FT = 3.280839895;
 
@@ -554,7 +551,7 @@ function MissionModel(props: {
         {[0.25, 0.5, 0.75, 1].map((f) => (
           <g key={f}>
             <line x1="0" y1={sy(maxAlt * f)} x2={VB_W} y2={sy(maxAlt * f)} stroke="var(--vx-grid)" strokeWidth="0.6" />
-            <text x="6" y={sy(maxAlt * f) - 3} fontSize="9" fill="var(--vx-fg-faint)" fontFamily="var(--vx-font-mono)">
+            <text x="6" y={sy(maxAlt * f) - 3} fontSize="11" fill="var(--vx-fg-faint)" fontFamily="var(--vx-font-mono)">
               {Math.round(maxAlt * f)} m
             </text>
           </g>
@@ -562,7 +559,7 @@ function MissionModel(props: {
 
         {/* Pad */}
         <rect x={VB_W / 2 - 12} y={GROUND_Y - 3} width="24" height="3" fill="var(--vx-mark-lift)" />
-        <text x={VB_W / 2} y={GROUND_Y + 14} fontSize="9" textAnchor="middle" fill="var(--vx-fg-faint)" fontFamily="var(--vx-font-mono)">
+        <text x={VB_W / 2} y={GROUND_Y + 14} fontSize="11" textAnchor="middle" fill="var(--vx-fg-faint)" fontFamily="var(--vx-font-mono)">
           {pad ? `${pad.lat.toFixed(5)}, ${pad.lon.toFixed(5)}` : "PAD — awaiting GPS fix"}
         </text>
 
@@ -571,7 +568,7 @@ function MissionModel(props: {
         {apogeePt && (
           <g>
             <circle cx={sx(apogeePt.x)} cy={sy(apogeePt.y)} r="3" fill="none" stroke="var(--vx-caution)" strokeWidth="1.2" />
-            <text x={sx(apogeePt.x) + 7} y={sy(apogeePt.y) - 5} fontSize="9" fill="var(--vx-caution)" fontFamily="var(--vx-font-mono)">
+            <text x={sx(apogeePt.x) + 7} y={sy(apogeePt.y) - 5} fontSize="11" fill="var(--vx-caution)" fontFamily="var(--vx-font-mono)">
               APOGEE {apogeePt.y.toFixed(0)} m
             </text>
           </g>
@@ -699,7 +696,7 @@ function MissionTimelineBar(props: {
 function ModelStat(props: { label: string; value: string }) {
   return (
     <div className="vx-model-stat">
-      <span className="vx-label" style={{ fontSize: 9 }}>{props.label}</span>
+      <span className="vx-label" style={{ fontSize: 11 }}>{props.label}</span>
       <span className="vx-num" style={{ fontSize: 13, color: "var(--vx-fg)" }}>{props.value}</span>
     </div>
   );
@@ -1133,14 +1130,6 @@ export default function App() {
   function saveMissionView(v: "model" | "timeline") {
     setMissionView(v);
     localStorage.setItem("vx.missionView", v);
-  }
-
-  /** User's own docs/learning site — used for every widget's "Learn more" link.
-      Left blank by default; the owner pastes their teaching site in Settings. */
-  const [docsUrl, setDocsUrl] = useState<string>(() => localStorage.getItem("vx.docsUrl") ?? "");
-  function saveDocsUrl(u: string) {
-    setDocsUrl(u);
-    localStorage.setItem("vx.docsUrl", u);
   }
 
   /** Widget help modal — shows connection/troubleshooting/about for one widget. */
@@ -2382,6 +2371,29 @@ ${trkpts}
 
         .vx-widget-inner { height: 100%; padding: 10px 12px; box-sizing: border-box; }
 
+        .vx-widget-tools { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+        /* With a mouse, controls appear on hover or keyboard focus so the
+           widget name is always readable. Touch screens always show them. */
+        @media (hover: hover) {
+          .vx-widget-tools {
+            position: absolute; top: 6px; right: 8px; z-index: 3;
+            max-width: calc(100% - 16px);
+            justify-content: flex-end;
+            padding: 4px;
+            border-radius: 4px;
+            background: var(--vx-panel-solid);
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.12s ease;
+          }
+          .vx-widget:hover .vx-widget-tools,
+          .vx-widget-tools:focus-within { opacity: 1; pointer-events: auto; }
+        }
+        /* Keeps a place to drag from when the controls cover a narrow title bar. */
+        .vx-grip {
+          width: 14px; height: 18px; flex: 0 0 auto;
+          background: radial-gradient(circle, var(--vx-fg-dim) 1.2px, transparent 1.6px) 0 0 / 7px 6px;
+        }
         .vx-titlebar {
           display: flex;
           justify-content: space-between;
@@ -2559,7 +2571,7 @@ ${trkpts}
         .vx-tmpl:hover { border-color: var(--vx-accent); background: rgba(162, 166, 174, 0.08); }
         .vx-tmpl-name { font-size: 14px; font-weight: 600; }
         .vx-tmpl-desc { font-size: 12px; color: var(--vx-fg-dim); line-height: 1.55; }
-        .vx-tmpl-count { font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--vx-fg-faint); margin-top: 2px; }
+        .vx-tmpl-count { font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--vx-fg-faint); margin-top: 2px; }
 
         .vx-settings-head {
           display: flex; align-items: center; justify-content: space-between;
@@ -2720,10 +2732,26 @@ ${trkpts}
         /* ---------- Mission Control header ---------- */
         .vx-hdr {
           display: grid;
-          grid-template-columns: auto 1fr auto;
+          grid-template-columns: auto minmax(340px, 1fr) auto;
           align-items: stretch;
           gap: 10px;
           margin-bottom: 12px;
+        }
+        .vx-hdr-row { display: flex; gap: 10px; align-items: stretch; flex-wrap: wrap; }
+        .vx-hdr-row .vx-readouts { flex: 1; min-width: 320px; }
+        /* Below this width the clock gets its own row, so it is never cut off. */
+        @media (max-width: 1300px) {
+          .vx-hdr { grid-template-columns: 1fr auto; }
+          .vx-hdr .vx-clock {
+            grid-row: 2; grid-column: 1 / -1;
+            flex-flow: row wrap; justify-content: space-between; gap: 8px 16px;
+          }
+          .vx-hdr-row .vx-readouts { flex-basis: 100%; }
+        }
+        @media (max-width: 900px) {
+          .vx-hdr { grid-template-columns: minmax(0, 1fr); }
+          .vx-hdr .vx-clock { grid-row: auto; }
+          .vx-hdr .vx-status-board { grid-auto-flow: row; grid-template-columns: repeat(auto-fit, minmax(76px, 1fr)); }
         }
         .vx-hdr-panel {
           position: relative;
@@ -2754,7 +2782,7 @@ ${trkpts}
         }
         .vx-brand-mark b { color: var(--vx-accent-bright); }
         .vx-brand-sub {
-          font-size: 10px;
+          font-size: 11px;
           letter-spacing: 0.28em;
           color: var(--vx-fg-dim);
           text-transform: uppercase;
@@ -2772,8 +2800,9 @@ ${trkpts}
           font-family: var(--vx-font-mono);
           font-variant-numeric: tabular-nums;
           font-weight: 800;
-          font-size: 46px;
+          font-size: clamp(30px, 8vw, 46px);
           line-height: 1;
+          white-space: nowrap;
           letter-spacing: 0.03em;
           color: var(--vx-fg);
           text-shadow: 0 0 18px rgba(0,0,0,0.55), 0 0 2px rgba(255,255,255,0.12);
@@ -2786,7 +2815,7 @@ ${trkpts}
           align-items: center;
         }
         .vx-phase-step {
-          font-size: 10px;
+          font-size: 11px;
           letter-spacing: 0.08em;
           text-transform: uppercase;
           padding: 4px 9px;
@@ -2830,7 +2859,7 @@ ${trkpts}
           gap: 3px;
           box-shadow: inset 0 0 18px rgba(0,0,0,0.3);
         }
-        .vx-status-cell .k { font-size: 9px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--vx-fg-dim); }
+        .vx-status-cell .k { font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--vx-fg-dim); }
         .vx-status-cell .v {
           font-family: var(--vx-font-display);
           font-weight: 700;
@@ -2865,7 +2894,7 @@ ${trkpts}
           min-width: 92px;
           flex: 1;
         }
-        .vx-readout .k { font-size: 9px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--vx-fg-dim); }
+        .vx-readout .k { font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--vx-fg-dim); }
         .vx-readout .v {
           font-family: var(--vx-font-mono);
           font-variant-numeric: tabular-nums;
@@ -2909,10 +2938,14 @@ ${trkpts}
           letter-spacing: 0.16em;
           text-transform: uppercase;
           color: var(--vx-fg-dim);
-          font-size: 10px;
+          font-size: 11px;
         }
         .vx-statusbar .seg.right { margin-left: auto; border-right: none; border-left: 1px solid var(--vx-line); }
-        .vx-statusbar .lk { font-size: 9px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--vx-fg-faint); }
+        .vx-statusbar .lk { font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--vx-fg-faint); }
+        @media (max-width: 1100px) {
+          .vx-statusbar .seg { padding: 7px 10px; }
+          .vx-statusbar .seg.brand { letter-spacing: 0.08em; }
+        }
         .vx-statusbar b { font-weight: 700; color: var(--vx-fg); }
         .vx-statusbar b.go { color: var(--vx-go); text-shadow: 0 0 10px var(--vx-go-glow); }
         .vx-statusbar b.caution { color: var(--vx-caution); }
@@ -2931,10 +2964,10 @@ ${trkpts}
           border-right: 1px solid var(--vx-line);
           color: var(--vx-fg-dim);
           font-family: var(--vx-font-display);
-          font-size: 10px;
+          font-size: 11px;
           font-weight: 700;
-          letter-spacing: 0.08em;
-          padding: 5px 8px;
+          letter-spacing: 0.03em;
+          padding: 5px 6px;
           cursor: pointer;
           transition: all 0.12s ease;
         }
@@ -2946,16 +2979,16 @@ ${trkpts}
         }
 
         .vx-tbtn {
-          min-width: 26px; height: 26px;
+          min-width: 24px; height: 26px;
           padding: 0 6px;
           border-radius: 3px;
           border: 1px solid var(--vx-line);
           background: rgba(20, 20, 23,0.6);
           color: var(--vx-fg-dim);
           font-family: var(--vx-font-display);
-          font-size: 10px;
+          font-size: 11px;
           font-weight: 700;
-          letter-spacing: 0.06em;
+          letter-spacing: 0.02em;
           cursor: pointer;
           transition: all 0.12s ease;
         }
@@ -3025,7 +3058,7 @@ ${trkpts}
           border-radius: 2px;
           padding: 3px 8px;
           font-family: var(--vx-font-display);
-          font-size: 9px;
+          font-size: 11px;
           letter-spacing: 0.1em;
           text-transform: uppercase;
           color: var(--vx-fg-faint);
@@ -3057,7 +3090,7 @@ ${trkpts}
         .vx-tl-tick { width: 9px; height: 9px; border-radius: 50%; border: 2px solid var(--vx-bg0); background: var(--vx-accent-bright); }
         .vx-tl-event.reached .vx-tl-tick { background: var(--vx-go); }
         .vx-tl-lbl {
-          position: absolute; font-family: var(--vx-font-display); font-size: 9px;
+          position: absolute; font-family: var(--vx-font-display); font-size: 11px;
           letter-spacing: 0.1em; text-transform: uppercase; color: var(--vx-fg-dim); white-space: nowrap;
         }
         .vx-tl-event:hover .vx-tl-lbl { color: var(--vx-accent-bright); }
@@ -3093,7 +3126,7 @@ ${trkpts}
                         onClick={() => setVehicleFilter(v)}
                         style={{
                           cursor: "pointer",
-                          fontSize: 10,
+                          fontSize: 11,
                           letterSpacing: "0.08em",
                           ...(vehicleFilter === v
                             ? { borderColor: "var(--vx-accent)", color: "var(--vx-accent-bright)", background: "rgba(162, 166, 174,0.15)" }
@@ -3168,8 +3201,8 @@ ${trkpts}
         </div>
 
         {/* Telemetry readout strip + primary actions */}
-        <div style={{ display: "flex", gap: 10, alignItems: "stretch", flexWrap: "wrap" }}>
-          <div className="vx-readouts" style={{ flex: 1, minWidth: 320 }}>
+        <div className="vx-hdr-row">
+          <div className="vx-readouts">
             <Readout k="ALT" v={fmtUnit(display.latest?.alt_m, globalUnits, "alt")} />
             <Readout k="VEL" v={fmtUnit(display.latest?.vel_mps, globalUnits, "vel")} />
             {predApogeeM !== undefined ? (
@@ -3539,30 +3572,27 @@ ${trkpts}
       {/* Main dashboard */}
       <div className="vx-shell" onContextMenu={(e) => openMenuAt(e)}>
         <div ref={gridHostRef}>
-        <RGL
-          {...({
-            className: "layout",
-            layout: rglLayout,
-            cols: GRID_COLS,
-            rowHeight: 30,
-            width: gridWidth,
-            margin: [10, 10],
-            containerPadding: [0, 0],
-            compactType: "vertical",
-            preventCollision: false, // dragging pushes neighbors out of the way instead of blocking
-            draggableHandle: ".vx-titlebar",
-            draggableCancel: "button, select, input, textarea, label, a",
-            resizeHandles: isLayoutEditable ? ["se", "s", "e", "n", "w", "ne", "nw", "sw"] : [],
-            isDraggable: isLayoutEditable,
-            isResizable: isLayoutEditable,
-            onLayoutChange: (nextLayout: any) => {
-              if (!isLayoutEditable) return;
-              // Strip the render-time pin override before persisting.
-              const base = (nextLayout as any[]).map(({ static: _s, ...rest }) => rest) as Layout;
-              setLayout(base);
-              persist(instances, base);
-            },
-          } as any)}
+        <GridLayout
+          className="layout"
+          layout={rglLayout}
+          width={gridWidth}
+          gridConfig={{ cols: GRID_COLS, rowHeight: 30, margin: [10, 10], containerPadding: [0, 0] }}
+          dragConfig={{
+            enabled: isLayoutEditable,
+            handle: ".vx-titlebar",
+            cancel: "button, select, input, textarea, label, a",
+          }}
+          resizeConfig={{
+            enabled: isLayoutEditable,
+            handles: isLayoutEditable ? ["se", "s", "e", "n", "w", "ne", "nw", "sw"] : [],
+          }}
+          onLayoutChange={(nextLayout) => {
+            if (!isLayoutEditable) return;
+            // Strip the render-time pin override before persisting.
+            const base = nextLayout.map(({ static: _s, ...rest }) => rest) as Layout;
+            setLayout(base);
+            persist(instances, base);
+          }}
         >
           {instances.map((inst) => (
             <div key={inst.key} onContextMenu={(e) => openMenuAt(e, inst.key)}>
@@ -3589,7 +3619,7 @@ ${trkpts}
               />
             </div>
           ))}
-        </RGL>
+        </GridLayout>
         </div>
 
         {/* Mission-control status footer */}
@@ -3685,8 +3715,6 @@ ${trkpts}
           alertRuleCount={alertRules.length}
           missionView={missionView}
           onMissionView={saveMissionView}
-          docsUrl={docsUrl}
-          onDocsUrl={saveDocsUrl}
           onOpenTemplates={() => { setSettingsOpen(false); setOnboardOpen(true); }}
           onOpenExport={() => setExportOpen(true)}
           onOpenVehicle={() => setVehicleOpen(true)}
@@ -3724,7 +3752,7 @@ ${trkpts}
 
       {/* Widget help — connection, troubleshooting, and the operator's docs link */}
       {helpWidget && (
-        <WidgetHelpModal widgetId={helpWidget} docsUrl={docsUrl} onClose={() => setHelpWidget(null)} />
+        <WidgetHelpModal widgetId={helpWidget} onClose={() => setHelpWidget(null)} />
       )}
 
       {/* First-run onboarding / template picker */}
@@ -4060,7 +4088,7 @@ function ThrustCurveSpark(props: { curve: Array<[number, number]> }) {
         <path d={`${d} L${x(tMax).toFixed(1)} ${H - pad} L${x(0)} ${H - pad} Z`} fill="var(--vx-accent-glow)" stroke="none" />
         <path d={d} fill="none" stroke="var(--vx-accent-bright)" strokeWidth="1.2" />
       </svg>
-      <div style={{ fontSize: 10, color: "var(--vx-fg-faint)", fontFamily: "var(--vx-font-mono)", textAlign: "center" }}>
+      <div style={{ fontSize: 11, color: "var(--vx-fg-faint)", fontFamily: "var(--vx-font-mono)", textAlign: "center" }}>
         peak {Math.round(fMax)} N · {tMax.toFixed(2)} s
       </div>
     </div>
@@ -5084,8 +5112,6 @@ function SettingsModal(props: {
   alertRuleCount: number;
   missionView: "model" | "timeline";
   onMissionView: (v: "model" | "timeline") => void;
-  docsUrl: string;
-  onDocsUrl: (u: string) => void;
   onOpenTemplates: () => void;
   onOpenExport: () => void;
   onOpenVehicle: () => void;
@@ -5362,23 +5388,6 @@ function SettingsModal(props: {
           {tab === "tools" && (
             <>
               <div className="vx-card">
-                <div className="vx-card-title">Learn &amp; docs link</div>
-                <div className="vx-help">
-                  Your own tutorials site. Every widget's help panel shows a “Learn more” button
-                  that opens this link — the place to teach people how TVC, canards, and the rest work.
-                  Leave blank to hide the button.
-                </div>
-                <input
-                  className="vx-input"
-                  style={{ marginTop: 10 }}
-                  type="url"
-                  placeholder="https://your-site.com/tutorials"
-                  value={props.docsUrl}
-                  onChange={(e) => props.onDocsUrl(e.target.value.trim())}
-                />
-              </div>
-
-              <div className="vx-card">
                 <div className="vx-card-title">Radio</div>
                 <div className="vx-help">Configure a SiK / RFD900-family telemetry radio over the serial link.</div>
                 <button className="vx-btn" style={{ marginTop: 10 }} onClick={props.onOpenRadio}>
@@ -5548,10 +5557,10 @@ function OnboardingModal(props: { onPick: (t: DashTemplate) => void; onClose: ()
  * Per-widget help: what it is, how to wire the hardware that feeds it,
  * troubleshooting, the exact telemetry fields it reads, and a Learn-more link
  * to the operator's own tutorials site (configured in Settings → Tools). */
-function WidgetHelpModal(props: { widgetId: WidgetId; docsUrl: string; onClose: () => void }) {
+function WidgetHelpModal(props: { widgetId: WidgetId; onClose: () => void }) {
   const def: any = WIDGETS.find((w: any) => w.id === props.widgetId);
   const help = WIDGET_HELP[props.widgetId];
-  const learn = learnMoreUrl(props.docsUrl, props.widgetId);
+  const learn = learnMoreUrl(DOCS_URL, props.widgetId);
 
   return (
     <div className="vx-modal-backdrop" onMouseDown={props.onClose}>
@@ -5603,7 +5612,7 @@ function WidgetHelpModal(props: { widgetId: WidgetId; docsUrl: string; onClose: 
               Learn more ↗
             </button>
           ) : (
-            <span className="vx-help">Tip: add your tutorials site in Settings → Tools to show a Learn-more link here.</span>
+            <span />
           )}
           <button className="vx-btn" onClick={props.onClose}>Done</button>
         </div>
@@ -6040,10 +6049,11 @@ function WidgetFrame(props: {
             >
               {def?.name ?? props.widgetId}
             </span>
-            {props.pinned && <span style={{ fontSize: 10, color: "var(--vx-caution)", letterSpacing: "0.1em" }}>LOCKED</span>}
+            {props.pinned && <span style={{ fontSize: 11, color: "var(--vx-caution)", letterSpacing: "0.1em" }}>LOCKED</span>}
           </div>
 
-          <div style={{ display: "flex", gap: 6, alignItems: "center", flex: "0 0 auto" }}>
+          <div className="vx-widget-tools">
+            {!props.locked && !props.pinned && <span className="vx-grip" title="Drag to move" aria-hidden="true" />}
             {/* View switch — only the views this widget implements */}
             {supportedViews.length > 1 && (
               <div className="vx-seg">
@@ -6114,7 +6124,10 @@ function WidgetFrame(props: {
               title={props.pinned ? "Unlock widget position/size" : "Lock widget position/size"}
               style={props.pinned ? { color: "var(--vx-caution)", borderColor: "var(--vx-caution)" } : undefined}
             >
-              {props.pinned ? "🔒" : "🔓"}
+              <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
+                <rect x="2" y="5.5" width="8" height="5.5" rx="1" />
+                <path d={props.pinned ? "M4 5.5V3.5a2 2 0 0 1 4 0v2" : "M4 5.5V3.5a2 2 0 0 1 3.8-.9"} />
+              </svg>
             </button>
 
             <button className="vx-tbtn vx-tbtn-danger" onClick={props.onRemove} title={props.locked ? "Locked in Flight Mode" : "Remove widget"} disabled={props.locked}>
