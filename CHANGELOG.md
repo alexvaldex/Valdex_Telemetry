@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.2.2 - Import accuracy (not released yet)
+
+**If you import CSV files with speed in ft/s, check your earlier results.** A column named `Velocity (ft/s)` was read as m/s, so speed showed about 3.3 times too high.
+
+### Fixed
+- Speed columns labeled `ft/s`, `ft/sec` or `feet per second` now convert to m/s.
+- A text row in the middle of a CSV no longer makes the readings after it disappear.
+- An empty value in JSON is now missing instead of 0.
+- A `null` or empty value in a `"v":1` line no longer drops the other readings on that line.
+
+Open the original file again to get corrected values. Flights recorded in 1.2.0 or later keep the readings saved at the time, so they are not recalculated.
+
+### Changed
+- The README and compatibility page now say what has been tested and what has not. No specific device is verified yet.
+
 ## 1.2.1 - Flight lock and layout fixes
 
 **If you fly with "Flight (Locked)" mode, update.** In 1.2.0, widgets could still be dragged while that mode was on. They now stay put.

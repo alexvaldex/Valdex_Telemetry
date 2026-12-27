@@ -23,9 +23,15 @@ function int(x: any): number | undefined {
   return Number.isFinite(n) ? Math.trunc(n!) : undefined;
 }
 
+/** null and blank text mean "no reading". Number("") is 0, so a blank must
+ * never reach a numeric conversion. */
+function isMissing(x: unknown): boolean {
+  return x === undefined || x === null || (typeof x === "string" && x.trim() === "");
+}
+
 function pick<T>(obj: AnyObj, keys: string[]): T | undefined {
   for (const k of keys) {
-    if (obj[k] !== undefined && obj[k] !== null) return obj[k] as T;
+    if (!isMissing(obj[k])) return obj[k] as T;
   }
   return undefined;
 }
@@ -35,7 +41,9 @@ export function normalizeTelemetryFrame(raw: AnyObj, fallbackTms?: number): Tele
 
   // If it's already V1, accept (with light validation)
   if (raw.v === 1 && typeof raw.t_ms === "number") {
-    return raw as TelemetryFrameV1;
+    // Leave out missing fields, so one null does not reject the whole frame.
+    if (!Object.values(raw).some(isMissing)) return raw as TelemetryFrameV1;
+    return Object.fromEntries(Object.entries(raw).filter(([, x]) => !isMissing(x))) as TelemetryFrameV1;
   }
 
   // Map aliases

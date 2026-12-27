@@ -100,7 +100,7 @@ Every widget has an **info (i) button** with wiring and troubleshooting help.
 VX isn't limited to its own NDJSON. Pick a **data format** (Serial toolbar):
 NDJSON, **CSV** (recognized column names are mapped from the header row), or
 **key=value**. Use **Field Map** to rename other columns. It does not convert
-units, and some units in CSV headers are read incorrectly. Check the
+units, and only some units in CSV headers are converted. Check the
 [known import problems](docs/COMPATIBILITY.md#known-import-problems).
 
 **Events are estimated from the data.** Liftoff is accelerometer-gated, apogee is a

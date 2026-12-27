@@ -1,6 +1,6 @@
 # What has been tested
 
-Updated for 1.2.1. "Tested" means a repeatable check exists. Anything else is unverified, even if it looks like it should work.
+Updated for 1.2.2. "Tested" means a repeatable check exists. Anything else is unverified, even if it looks like it should work.
 
 ## Systems
 
@@ -26,22 +26,13 @@ Each row is checked by an automated test that uses a small synthetic file.
 
 | Format | What is checked |
 |---|---|
-| CSV with a header | Timestamps in seconds, quoted commas, blank cells and invalid timestamps |
-| CSV with `altitude_ft`, `velocity_fps`, `temp_f`, `pressure_hpa` | Conversion to metric units |
-| NDJSON | Valid lines, bad checksums and cut-off lines |
+| CSV with a header | Timestamps in seconds, quoted commas, blank cells, invalid timestamps and stray text rows |
+| CSV with `altitude_ft`, `velocity_fps`, `temp_f`, `pressure_hpa` | Conversion to metric units. Speed can also be labeled `ft/s`, `ft/sec` or `feet per second`. |
+| NDJSON | Valid lines, bad checksums, cut-off lines, and `null` or empty values |
 | key=value | Aliases, feet to meters and missing values |
 
 A missing sample stays missing. The app does not guess a peak that was not recorded.
 
 ## Known import problems
 
-These are not fixed yet. Each has a test that will flag when it is.
-
-| Problem | Effect | What to do for now |
-|---|---|---|
-| `Velocity (ft/s)` in a CSV header is read as m/s | Speed is about 3.3 times too high | Rename the column to `velocity_fps` |
-| A text-only row in the middle of a CSV is treated as a new header | Later rows can be dropped without a warning | Remove text rows from a copy of the file |
-| An empty string in JSON, such as `"alt":""`, is read as 0 | A missing value looks like a real zero | Leave the field out |
-| `null` in a line with `"v":1` can reject the whole line | Other readings on that line are lost | Leave the field out |
-
-Units such as g, mph and km in a CSV header are not converted either. Convert those columns before importing.
+Units such as mph, km/h, km and g in a CSV header are not converted. The numbers are read as if they were already in the app's own units. Convert those columns before importing, and check a value you know after every import.
