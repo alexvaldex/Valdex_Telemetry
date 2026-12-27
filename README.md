@@ -14,7 +14,7 @@ and [sample CSV](examples/replay-demo.csv). Open **Load Log**, select the sample
 and scrub through seven readings. The maximum is 4.5 m at 0.75 seconds.
 Use **Export → Replayable frames** and reopen that JSONL to check the round trip.
 
-**Recording limits in 1.2.0** — The chart keeps a 6,000-frame window. Session
+**Recording limits** — The chart keeps a 6,000-frame window. Session
 exports use up to the last 200,000 input lines. VX flags partial sessions.
 JSONL contains normalized frames for the selected view. **Raw source** saves the
 retained text from all vehicles. Both can contain location information.
@@ -89,8 +89,7 @@ deployment and whether the predicted apogee is converging on the target — the
 core loop for altitude-targeting competitions. Aliases: `speedbrake_pct`,
 `target_apogee_m`, `pred_apogee_m` (`*_ft` variants convert).
 
-Every widget has an **info (i) button** with wiring and troubleshooting help,
-and a Learn-more link you point at your own tutorials site (Settings → Tools).
+Every widget has an **info (i) button** with wiring and troubleshooting help.
 
 ## Ingest formats & sharing
 
