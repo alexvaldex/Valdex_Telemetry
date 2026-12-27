@@ -2,7 +2,7 @@
   "name": "vx-telemetry",
   "productName": "VX Telemetry",
   "version": "1.2.1",
-  "description": "Universal ground station for rocketry telemetry — live dashboard for altimeters, GPS, flight computers, and radios.",
+  "description": "Ground station software for viewing, recording and replaying rocketry telemetry.",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
