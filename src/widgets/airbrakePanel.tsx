@@ -100,7 +100,7 @@ export function AirbrakePanelWidget(props: { frames: TelemetryFrameV1[]; latest?
 
           {target !== null && pred !== null && (
             <div style={{ borderTop: "1px solid var(--vx-line)", paddingTop: 8, marginTop: 2 }}>
-              <div className="vx-label" style={{ fontSize: 10, marginBottom: 6 }}>Apogee tracker</div>
+              <div className="vx-label" style={{ fontSize: 11, marginBottom: 6 }}>Apogee tracker</div>
               <ApogeeTracker targetM={target} predM={pred} altM={alt} toU={toU} uLabel={uLabel} />
               <Stat
                 label="Apogee error"
@@ -121,7 +121,7 @@ function Bar(props: { label: string; pct: number | null; accent: string }) {
   return (
     <div>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 6 }}>
-        <span className="vx-label" style={{ fontSize: 10 }}>{props.label}</span>
+        <span className="vx-label" style={{ fontSize: 11 }}>{props.label}</span>
         <span className="vx-num" style={{ fontSize: 12, color: "var(--vx-fg)" }}>{props.pct !== null ? `${pct.toFixed(0)}%` : "—"}</span>
       </div>
       <div style={{ position: "relative", height: 8, marginTop: 3, background: "rgba(20,20,23,0.9)", border: "1px solid var(--vx-line)", borderRadius: 2 }}>
@@ -166,7 +166,7 @@ function ApogeeTracker(props: {
 function Stat(props: { label: string; value: string; color?: string; title?: string }) {
   return (
     <div title={props.title} style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 6, marginTop: 8 }}>
-      <span className="vx-label" style={{ fontSize: 10 }}>{props.label}</span>
+      <span className="vx-label" style={{ fontSize: 11 }}>{props.label}</span>
       <span className="vx-num" style={{ fontSize: 13, color: props.color ?? "var(--vx-fg)" }}>{props.value}</span>
     </div>
   );

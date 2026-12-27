@@ -4,10 +4,8 @@ import type { WidgetId } from "./registry";
  * Per-widget help content shown in the widget info panel: what it is, how to
  * wire the flight hardware that feeds it, and how to troubleshoot a blank one.
  *
- * `learnSlug` is appended to the user's own docs URL (set in Settings) to deep
- * link a tutorial — e.g. docsUrl = "https://mysite.com/learn" and
- * learnSlug = "tvc" opens "https://mysite.com/learn/tvc". Widgets without a slug
- * just open the base docs URL.
+ * `learnSlug` is appended to DOCS_URL to deep link a tutorial. Widgets without
+ * a slug open DOCS_URL itself.
  */
 export type WidgetHelp = {
   about: string;
@@ -17,9 +15,12 @@ export type WidgetHelp = {
   connect: string;
   /** Common "why is it blank / wrong" fixes. */
   troubleshoot: string[];
-  /** Optional deep-link slug appended to the user's docs URL. */
+  /** Optional deep-link slug appended to DOCS_URL. */
   learnSlug?: string;
 };
+
+/** Published tutorials site. While this is empty, "Learn more" stays hidden. */
+export const DOCS_URL = "";
 
 const HW_INTRO =
   "VX reads newline-delimited JSON (NDJSON) from your flight computer over the radio link or USB serial. Each line is one frame; only the fields below are needed for this widget.";

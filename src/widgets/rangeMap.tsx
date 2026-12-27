@@ -136,7 +136,7 @@ export function RangeMapWidget(props: { frames: TelemetryFrameV1[]; latest?: Tel
               <circle cx={cur.x} cy={cur.y} r={5} fill={t.color} stroke="#000" strokeWidth={0.5} />
               <circle cx={cur.x} cy={cur.y} r={9} fill="none" stroke={t.color} strokeWidth={1} opacity={0.5} />
               {multi && (
-                <text x={cur.x + 10} y={cur.y + 3} fontSize={9} fill={t.color} fontFamily="var(--vx-font-mono)">{t.label}</text>
+                <text x={cur.x + 10} y={cur.y + 3} fontSize={11} fill={t.color} fontFamily="var(--vx-font-mono)">{t.label}</text>
               )}
             </g>
           );
@@ -145,7 +145,7 @@ export function RangeMapWidget(props: { frames: TelemetryFrameV1[]; latest?: Tel
         {/* pad marker */}
         <g>
           <circle cx={c} cy={c} r={4} fill="var(--vx-go)" />
-          <text x={c + 7} y={c + 4} fontSize={10} fill="var(--vx-go)" fontFamily="var(--vx-font-mono)">PAD</text>
+          <text x={c + 7} y={c + 4} fontSize={11} fill="var(--vx-go)" fontFamily="var(--vx-font-mono)">PAD</text>
         </g>
       </svg>
 
@@ -160,7 +160,7 @@ export function RangeMapWidget(props: { frames: TelemetryFrameV1[]; latest?: Tel
               <div style={{ fontFamily: "var(--vx-font-mono)", fontWeight: 800, fontSize: 20, color: t.color }}>
                 {t.bearing.toFixed(0)}° {compassOf(t.bearing)} · {fmtDist(t.distM)}
               </div>
-              <div style={{ fontFamily: "var(--vx-font-mono)", fontSize: 10, color: "var(--vx-fg-dim)" }}>
+              <div style={{ fontFamily: "var(--vx-font-mono)", fontSize: 11, color: "var(--vx-fg-dim)" }}>
                 {t.lastLat.toFixed(5)}, {t.lastLon.toFixed(5)}
                 {" · "}
                 <a
@@ -175,7 +175,7 @@ export function RangeMapWidget(props: { frames: TelemetryFrameV1[]; latest?: Tel
               </div>
             </div>
           ))}
-          <div className="vx-label" style={{ fontSize: 9 }}>Ring = {ringM >= 1000 ? `${(ringM / 1000).toFixed(1)} km` : `${ringM} m`}</div>
+          <div className="vx-label" style={{ fontSize: 11 }}>Ring = {ringM >= 1000 ? `${(ringM / 1000).toFixed(1)} km` : `${ringM} m`}</div>
         </div>
       ) : (
         <div style={{ display: "grid", gap: 12, alignContent: "center" }}>
@@ -202,7 +202,7 @@ export function RangeMapWidget(props: { frames: TelemetryFrameV1[]; latest?: Tel
               Route ↗
             </a>
           </div>
-          <div className="vx-label" style={{ fontSize: 9 }}>Ring = {ringM >= 1000 ? `${(ringM / 1000).toFixed(1)} km` : `${ringM} m`}</div>
+          <div className="vx-label" style={{ fontSize: 11 }}>Ring = {ringM >= 1000 ? `${(ringM / 1000).toFixed(1)} km` : `${ringM} m`}</div>
         </div>
       )}
     </div>

@@ -39,7 +39,7 @@ export function PyroPanelWidget(props: { frames: TelemetryFrameV1[]; latest?: Te
       </div>
 
       <div style={{ display: "flex", alignItems: "flex-end" }}>
-        <div className="vx-label" style={{ fontSize: 9, lineHeight: 1.6 }}>
+        <div className="vx-label" style={{ fontSize: 11, lineHeight: 1.6 }}>
           Continuity from pyro_drogue_cont / pyro_main_cont · Armed from ARM events.
           After deployment a fired channel reads OPEN — this is expected.
         </div>
@@ -98,7 +98,7 @@ function PyroChannel(props: { label: string; cont?: 0 | 1; armed: boolean; hasFl
   const col = stateColor(s);
   return (
     <div style={{ border: "1px solid var(--vx-line)", borderRadius: 3, background: "rgba(20, 20, 23,0.5)", padding: 12, display: "grid", gap: 8 }}>
-      <span className="vx-label" style={{ fontSize: 10 }}>{props.label}</span>
+      <span className="vx-label" style={{ fontSize: 11 }}>{props.label}</span>
       <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
         <span className="vx-dot" style={{ width: 12, height: 12, background: col, boxShadow: `0 0 10px ${col}` }} />
         <span style={{ fontFamily: "var(--vx-font-mono)", fontWeight: 800, fontSize: 20, color: col }}>{text}</span>

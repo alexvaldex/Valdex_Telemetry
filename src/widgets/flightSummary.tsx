@@ -115,7 +115,7 @@ export function computeFlightSummary(frames: TelemetryFrameV1[]): Summary {
 function Row(props: { k: string; v: string; accent?: string; big?: boolean }) {
   return (
     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", padding: "6px 0", borderBottom: "1px solid var(--vx-line)" }}>
-      <span className="vx-label" style={{ fontSize: 10 }}>{props.k}</span>
+      <span className="vx-label" style={{ fontSize: 11 }}>{props.k}</span>
       <span style={{ fontFamily: "var(--vx-font-mono)", fontVariantNumeric: "tabular-nums", fontWeight: 700, fontSize: props.big ? 20 : 15, color: props.accent ?? "var(--vx-fg)" }}>
         {props.v}
       </span>

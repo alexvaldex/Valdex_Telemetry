@@ -433,7 +433,7 @@ function PlotLine(props: {
           )}
           <span
             style={{
-              fontSize: 9, letterSpacing: "0.12em", padding: "2px 6px", borderRadius: 2, cursor: scrubbing ? "pointer" : "default",
+              fontSize: 11, letterSpacing: "0.12em", padding: "2px 6px", borderRadius: 2, cursor: scrubbing ? "pointer" : "default",
               color: scrubbing ? "var(--vx-caution)" : "var(--vx-go)",
               border: `1px solid ${scrubbing ? "var(--vx-caution)" : "rgba(36,224,138,0.4)"}`,
             }}
@@ -505,7 +505,7 @@ function PlotLine(props: {
               style={{
                 position: "absolute", top: 2,
                 left: m.frac > 0.85 ? "auto" : 3, right: m.frac > 0.85 ? 3 : "auto",
-                fontSize: 9, letterSpacing: "0.08em", fontFamily: "var(--vx-font-mono)",
+                fontSize: 11, letterSpacing: "0.08em", fontFamily: "var(--vx-font-mono)",
                 color: "var(--vx-caution)", background: "rgba(10, 10, 11,0.75)",
                 padding: "1px 3px", borderRadius: 2, whiteSpace: "nowrap",
               }}
@@ -522,7 +522,7 @@ function PlotLine(props: {
               style={{
                 position: "absolute", bottom: 2,
                 left: hover.frac > 0.7 ? "auto" : 5, right: hover.frac > 0.7 ? 5 : "auto",
-                fontSize: 10, fontFamily: "var(--vx-font-mono)",
+                fontSize: 11, fontFamily: "var(--vx-font-mono)",
                 color: "var(--vx-fg)", background: "rgba(10, 10, 11,0.9)",
                 border: "1px solid var(--vx-line-strong)",
                 padding: "2px 6px", borderRadius: 2, whiteSpace: "nowrap",
@@ -534,7 +534,7 @@ function PlotLine(props: {
         )}
       </div>
 
-      <div style={{ marginTop: 6, fontSize: 9, color: "var(--vx-fg-faint)", letterSpacing: "0.08em", flex: "0 0 auto" }}>
+      <div style={{ marginTop: 6, fontSize: 11, color: "var(--vx-fg-faint)", letterSpacing: "0.08em", flex: "0 0 auto" }}>
         WHEEL ZOOM · DRAG PAN · DBL-CLICK RESET{win ? ` · WINDOW ${(winSpan / 1000).toFixed(1)}s` : ""}
       </div>
     </div>
@@ -1139,7 +1139,7 @@ export function renderWidget(args: {
 function StatTile(props: { label: string; value: string; unit?: string; accent?: string }) {
   return (
     <div style={{ border: "1px solid var(--vx-line)", borderRadius: 3, background: "rgba(20, 20, 23,0.5)", padding: "8px 10px", display: "grid", gap: 4 }}>
-      <span className="vx-label" style={{ fontSize: 9 }}>{props.label}</span>
+      <span className="vx-label" style={{ fontSize: 11 }}>{props.label}</span>
       <span style={{ fontFamily: "var(--vx-font-mono)", fontVariantNumeric: "tabular-nums", fontWeight: 700, fontSize: 18, color: props.accent ?? "var(--vx-fg)" }}>
         {props.value}
         {props.unit ? <span style={{ fontSize: 11, color: "var(--vx-fg-dim)", marginLeft: 2 }}>{props.unit}</span> : null}

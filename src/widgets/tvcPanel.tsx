@@ -178,7 +178,7 @@ function AxisRow(props: { label: string; cmd: number | null; fb: number | null }
   return (
     <div>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 6 }}>
-        <span className="vx-label" style={{ fontSize: 10 }}>{props.label}</span>
+        <span className="vx-label" style={{ fontSize: 11 }}>{props.label}</span>
         <span className="vx-num" style={{ fontSize: 13, color: "var(--vx-fg)" }}>
           {cmd !== null ? `${cmd >= 0 ? "+" : ""}${cmd.toFixed(2)}°` : "—"}
         </span>
@@ -213,7 +213,7 @@ function Stat(props: { label: string; value: string; color?: string; title?: str
       title={props.title}
       style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 6, borderTop: "1px solid var(--vx-line)", paddingTop: 6 }}
     >
-      <span className="vx-label" style={{ fontSize: 10 }}>{props.label}</span>
+      <span className="vx-label" style={{ fontSize: 11 }}>{props.label}</span>
       <span className="vx-num" style={{ fontSize: 13, color: props.color ?? "var(--vx-fg)" }}>{props.value}</span>
     </div>
   );
